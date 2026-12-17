@@ -1,0 +1,69 @@
+package com.coldchocolate.kadam.pose
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+
+data class Quality(val score: Int, val reason: String?) {
+    val label get() = when {
+        score >= 75 -> "Good"
+        score >= 50 -> "Fair"
+        else -> "Poor"
+    }
+}
+
+object QualityCheck {
+    fun eval(f: PoseFrame?, left: Boolean, fps: Float, tiltDeg: Float): Quality {
+        if (f == null) return Quality(0, "No one in view")
+        var score = 100
+        var reason: String? = null
+        fun hit(s: Int, r: String) {
+            if (s < score) { score = s; reason = r }
+        }
+        // Whole body in frame: head and both ankles inside the picture.
+        val pts = listOf(L.NOSE, L.L_ANKLE, L.R_ANKLE)
+        val outside = pts.any { f.x(it) < 0.01f || f.x(it) > 0.99f || f.y(it) < 0.01f || f.y(it) > 0.99f }
+        if (outside) hit(35, "Whole body must be in frame: step back")
+        val v = Kin.legVis(f, left)
+        if (v < 0.4f) hit(40, "Leg not clearly visible: turn side-on")
+        else if (v < 0.65f) hit(70, "Leg partly hidden")
+        // Sit-to-stand and knee bends are slow movements: 8+ fps is enough to time them.
+        if (fps in 0.1f..7.9f) hit(45, "Frame rate too low")
+        else if (fps in 8f..14.9f) hit(80, "Frame rate a bit low")
+        // Tilt skews angles a little but doesn't break counting or timing.
+        val t = abs(tiltDeg)
+        if (t > 10f) hit(55, "Level the phone")
+        else if (t > 3f) hit(80, "Phone slightly tilted")
+        return Quality(score, reason)
+    }
+}
+
+/** Uses the gravity sensor to check the phone is level before a test. */
+class LevelSensor(ctx: Context) : SensorEventListener {
+    private val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    val tilt = MutableStateFlow(0f)
+    private var smooth = Float.NaN
+
+    fun start() {
+        sensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    }
+
+    fun stop() = sm.unregisterListener(this)
+
+    override fun onSensorChanged(e: SensorEvent) {
+        val a = Math.toDegrees(atan2(e.values[1].toDouble(), e.values[0].toDouble())).toFloat()
+        val nearest = (a / 90f).roundToInt() * 90f
+        val dev = a - nearest
+        smooth = if (smooth.isNaN()) dev else 0.8f * smooth + 0.2f * dev
+        tilt.value = smooth
+    }
+
+    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+}

@@ -1,0 +1,22 @@
+# Gradle and build output
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Machine-specific
+local.properties
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+captures/
+.cxx/
+.externalNativeBuild/
+
+# APKs are shared as release files, not committed
+*.apk
+*.aab

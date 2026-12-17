@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kadam_ink">#0B0C10</color>
+    <color name="kadam_volt">#FFD21F</color>
+    <style name="Theme.Kadam" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kadam_ink</item>
+        <item name="android:statusBarColor">@color/kadam_ink</item>
+        <item name="android:navigationBarColor">@color/kadam_ink</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

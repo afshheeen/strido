@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three rising steps: "Kadam" means "step". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFD21F" android:pathData="M30,70 h14 v8 h-14 z" />
+    <path android:fillColor="#FFD21F" android:pathData="M47,58 h14 v20 h-14 z" />
+    <path android:fillColor="#FFD21F" android:pathData="M64,44 h14 v34 h-14 z" />
+</vector>
