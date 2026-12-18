@@ -1,6 +1,8 @@
 package com.coldchocolate.kadam.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +22,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.coldchocolate.kadam.KadamController
+import com.coldchocolate.kadam.data.LocalModel
 import com.coldchocolate.kadam.data.SessionStore
+import kotlinx.coroutines.launch
 import com.coldchocolate.kadam.data.Speaker
 import com.coldchocolate.kadam.tests.TestKind
 
@@ -52,6 +59,8 @@ fun KadamApp() {
         ctrl.level.start()
         onDispose { ctrl.close(); speaker.close() }
     }
+    // Load the on-device language model in the background if one has been imported.
+    LaunchedEffect(Unit) { LocalModel.load(ctx) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var auditFrom by remember { mutableStateOf<Screen>(Screen.Home) }
 
@@ -95,11 +104,11 @@ fun HomeScreen(engineName: String, onTest: (TestKind) -> Unit, onAudit: () -> Un
     Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(Modifier.width(260.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Eyebrow("Rehab tests · on device")
-            Text("Kadam", color = K.Paper, fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-            Body("Measures standard physiotherapy tests with the phone camera. Works offline and never saves video.")
+            Text("Kadam", color = K.Paper, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+            Body("Physiotherapy tests measured by the camera. Offline, and no video is ever saved.", size = 13.sp)
             Spacer(Modifier.weight(1f))
+            AiModelCard()
             KButton("Privacy audit", Modifier.fillMaxWidth(), primary = false, onClick = onAudit)
-            Body("Pose model on $engineName · no internet permission", K.Dim, 12.sp)
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val kinds = TestKind.entries
@@ -140,5 +149,43 @@ fun PermissionScreen(onRequest: () -> Unit) {
         Body("Frames are analysed in memory and thrown away. Nothing is recorded, and the app has no internet access.")
         Spacer(Modifier.height(20.dp))
         KButton("Allow camera", onClick = onRequest)
+    }
+}
+
+/** Shows whether the on-device language model is present, and lets the user add or remove it. */
+@Composable
+fun AiModelCard() {
+    val ctx = LocalContext.current.applicationContext
+    val status by LocalModel.status.collectAsState()
+    val detail by LocalModel.detail.collectAsState()
+    val scope = rememberCoroutineScope()
+    var confirmRemove by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { LocalModel.import(ctx, uri) }
+    }
+    val ready = status == LocalModel.Status.READY
+    Card(Modifier.fillMaxWidth(), border = if (ready) K.Good else K.Line, pad = 12.dp) {
+        Eyebrow(if (ready) "On-device AI · ready" else "On-device AI", if (ready) K.Good else K.Dim)
+        Body(
+            when (status) {
+                LocalModel.Status.MISSING -> "No model added. Notes use the template."
+                LocalModel.Status.READY -> "Writes notes on the ${LocalModel.backend.lowercase()}. Offline."
+                else -> detail
+            },
+            K.Soft, 12.sp,
+        )
+        when (status) {
+            LocalModel.Status.MISSING, LocalModel.Status.FAILED ->
+                Text("+ Add model file (.task)", color = K.Volt, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickableNoRipple { picker.launch(arrayOf("*/*")) })
+            LocalModel.Status.READY -> if (!LocalModel.bundled)
+                Text(if (confirmRemove) "Tap again to remove" else "Remove model", color = if (confirmRemove) K.Bad else K.Dim,
+                    fontSize = 12.sp, modifier = Modifier.clickableNoRipple {
+                        if (confirmRemove) { confirmRemove = false; scope.launch { LocalModel.remove(ctx) } } else confirmRemove = true
+                    })
+            else -> {}
+        }
+        // Required notice for the bundled model (full text in the APK's MODEL_NOTICE.txt).
+        if (LocalModel.bundled) Body("Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms", K.Dim, 10.sp)
     }
 }

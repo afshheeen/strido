@@ -20,3 +20,6 @@ captures/
 # APKs are shared as release files, not committed
 *.apk
 *.aab
+
+# The bundled language model is too big for git; it is shipped inside the "ai" APK only
+app/src/ai/assets/*.task

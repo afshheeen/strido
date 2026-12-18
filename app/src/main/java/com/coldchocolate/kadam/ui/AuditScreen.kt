@@ -72,7 +72,7 @@ fun AuditScreen(ctrl: KadamController, onBack: () -> Unit) {
                 if (now.files.isEmpty()) Body("No files yet.")
                 now.files.forEach { (name, size) -> KV(name, bytes(size)) }
                 KV("Cache", bytes(now.cacheBytes))
-                Body("sessions.json holds test numbers and approved notes. The cache holds the GPU's compiled shaders for the pose model.", K.Dim, 12.sp)
+                Body("sessions.json holds test numbers and approved notes. note_model.task is the on-device AI model you added; it holds no patient data. The cache holds compiled GPU code for the models.", K.Dim, 12.sp)
             }
             if (before != null) {
                 Card {

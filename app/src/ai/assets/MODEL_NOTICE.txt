@@ -1,0 +1,12 @@
+On-device language model notice
+
+This build of Kadam includes the Gemma 3 1B instruction-tuned model (int4, MediaPipe .task format),
+published by Google at huggingface.co/litert-community/Gemma3-1B-IT. The file is included unmodified.
+
+Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms
+
+Use of the model is also subject to the Gemma Prohibited Use Policy at ai.google.dev/gemma/prohibited_use_policy,
+and anyone receiving this app agrees to those use restrictions.
+
+In Kadam the model only rephrases measured numbers into a short note. Every number it writes is checked
+against the measurements, and the note is shown to a physiotherapist for approval.

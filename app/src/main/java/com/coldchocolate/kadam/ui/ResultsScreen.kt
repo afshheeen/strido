@@ -13,6 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +34,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.coldchocolate.kadam.KadamController
+import com.coldchocolate.kadam.data.AiNoteWriter
+import com.coldchocolate.kadam.data.AiOutcome
+import com.coldchocolate.kadam.data.LocalModel
+import com.coldchocolate.kadam.data.Note
 import com.coldchocolate.kadam.data.NoteWriter
+import java.util.Locale
 import com.coldchocolate.kadam.data.SessionStore
 import com.coldchocolate.kadam.tests.Chart
 import com.coldchocolate.kadam.tests.Conf
@@ -41,8 +48,26 @@ import com.coldchocolate.kadam.tests.Conf
 fun ResultsScreen(ctrl: KadamController, store: SessionStore, onAgain: () -> Unit, onAudit: () -> Unit, onHome: () -> Unit) {
     val r = ctrl.result ?: run { onHome(); return }
     val prev = remember(r) { store.last(r.kind) }
-    val note = remember(r) { NoteWriter.write(r, prev) }
-    var approved by remember(r) { mutableStateOf(false) }
+    val template = remember(r) { NoteWriter.write(r, prev) }
+    var approvedNote by remember(r) { mutableStateOf<Note?>(null) }
+    val approved = approvedNote != null
+
+    // The on-device AI rephrases the measured numbers. Its draft is used only if every number checks out.
+    val aiStatus by LocalModel.status.collectAsState()
+    var ai by remember(r) { mutableStateOf<AiOutcome?>(null) }
+    var aiRunning by remember(r) { mutableStateOf(false) }
+    var useTemplate by remember(r) { mutableStateOf(false) }
+    var showDraft by remember(r) { mutableStateOf(false) }
+    LaunchedEffect(r, aiStatus) {
+        if (aiStatus == LocalModel.Status.READY && ai == null && !aiRunning && r.metrics.isNotEmpty()) {
+            aiRunning = true
+            ai = AiNoteWriter.write(r, prev)
+            aiRunning = false
+        }
+    }
+    val aiNote = ai?.note
+    val byAi = aiNote != null && !useTemplate
+    val note = approvedNote ?: if (byAi) aiNote!! else template
 
     Row(Modifier.fillMaxSize().padding(24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         // ---------------------------------------------------------------- numbers
@@ -71,7 +96,13 @@ fun ResultsScreen(ctrl: KadamController, store: SessionStore, onAgain: () -> Uni
 
         // ---------------------------------------------------------------- note
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Eyebrow(if (approved) "Note · approved" else "Draft note · on device")
+            Eyebrow(
+                when {
+                    approved -> "Note · approved"
+                    byAi -> "Draft note · written by on-device AI"
+                    else -> "Draft note · template"
+                }
+            )
             Card(Modifier.weight(1f).fillMaxWidth(), border = if (approved) K.Good else K.Volt) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
@@ -85,16 +116,36 @@ fun ResultsScreen(ctrl: KadamController, store: SessionStore, onAgain: () -> Uni
                     )
                 }
             }
-            val allOk = note.checked == note.total
-            Body(
-                if (allOk) "✓ Checked: all ${note.total} numbers match the measurements"
-                else "✗ ${note.total - note.checked} numbers don't match. Template note used.",
-                if (allOk) K.Good else K.Bad, 13.sp,
-            )
+            val outcome = ai
+            when {
+                aiRunning -> Body("On-device AI is writing the note…", K.Volt, 13.sp)
+                byAi && outcome != null -> {
+                    Body("✓ Checked: all ${note.total} numbers match the measurements · written in " +
+                        String.format(Locale.US, "%.1f", outcome.seconds) + " s", K.Good, 13.sp)
+                    if (!approved) Text("Use the template instead", color = K.Dim, fontSize = 12.sp,
+                        modifier = Modifier.clickableNoRipple { useTemplate = true })
+                }
+                outcome != null && outcome.rejected.isNotEmpty() -> {
+                    Body("✗ AI draft rejected: it wrote ${outcome.rejected.joinToString()}, which wasn't measured. " +
+                        "Template note used instead.", K.Bad, 13.sp)
+                    Text(if (showDraft) "Hide the rejected draft" else "Show the rejected draft", color = K.Dim, fontSize = 12.sp,
+                        modifier = Modifier.clickableNoRipple { showDraft = !showDraft })
+                    if (showDraft) Body(outcome.draft ?: "", K.Dim, 12.sp)
+                }
+                else -> {
+                    Body("✓ Checked: all ${note.total} numbers match the measurements", K.Good, 13.sp)
+                    when {
+                        outcome?.error != null -> Body("On-device AI unavailable (${outcome.error}). Template note used.", K.Dim, 12.sp)
+                        aiNote != null && useTemplate && !approved -> Text("Use the AI note", color = K.Volt, fontSize = 12.sp,
+                            modifier = Modifier.clickableNoRipple { useTemplate = false })
+                        aiStatus == LocalModel.Status.MISSING -> Body("Add an on-device AI model on the home screen to have notes written by AI.", K.Dim, 12.sp)
+                    }
+                }
+            }
             if (approved) Body("Saved on this phone: numbers and note text only. No video or frames.", K.Soft, 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!approved) KButton("Approve note", Modifier.weight(1f), enabled = r.metrics.isNotEmpty()) {
-                    store.save(r, note.text); approved = true
+                    store.save(r, note.text); approvedNote = note
                 }
                 KButton("Run again", Modifier.weight(1f), primary = approved, onClick = onAgain)
             }

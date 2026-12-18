@@ -17,6 +17,21 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // Two builds of the same app: "lite" has no language model (the user can add one),
+    // "ai" carries the model file inside the APK so the AI note works offline from first launch.
+    flavorDimensions += "model"
+    productFlavors {
+        create("lite") {
+            dimension = "model"
+            buildConfigField("boolean", "BUNDLED_MODEL", "false")
+        }
+        create("ai") {
+            dimension = "model"
+            versionNameSuffix = "-ai"
+            buildConfigField("boolean", "BUNDLED_MODEL", "true")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -34,6 +49,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     androidResources {
         noCompress += "task"
@@ -48,6 +64,8 @@ dependencies {
     implementation("androidx.camera:camera-view:$camerax")
 
     implementation("com.google.mediapipe:tasks-vision:0.10.26.1")
+    // On-device language model for the progress note. The model file is imported by the user, never downloaded.
+    implementation("com.google.mediapipe:tasks-genai:0.10.27")
 
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.compose.ui:ui")
@@ -55,4 +73,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.15.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
