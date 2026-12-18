@@ -136,9 +136,9 @@ class StsTest : TestRun(TestKind.STS) {
     private var flex = Double.NaN
     private var state = 0          // 0 unknown, 1 seated, 2 standing
     private var halfway = false
-    private var lastStand = 0.0
     private var partial = false
-    private val repTimes = mutableListOf<Double>()
+    /** Elapsed time (ms from Go) at which each full stand was reached. */
+    private val standAt = mutableListOf<Double>()
     private var e = 0.0
 
     override fun onFrame(f: PoseFrame?, e: Double, q: Quality) {
@@ -156,8 +156,7 @@ class StsTest : TestRun(TestKind.STS) {
                 if (flex < 45) halfway = true
                 if (flex < STAND) {
                     state = 2; halfway = false
-                    repTimes += (e - lastStand) / 1000
-                    lastStand = e
+                    standAt += e
                 }
             }
             2 -> if (flex > SIT) { state = 1; halfway = false }
@@ -166,27 +165,39 @@ class StsTest : TestRun(TestKind.STS) {
 
     override fun readout(): Readout {
         val left = (30 - e / 1000).coerceAtLeast(0.0)
-        return Readout(repTimes.size.toString(), "stands", "${left.toInt()} s left · knee ${deg(flex)}°", (e / 30_000).toFloat())
+        return Readout(standAt.size.toString(), "stands", "${left.toInt()} s left · knee ${deg(flex)}°", (e / 30_000).toFloat())
     }
 
     override fun build(qPct: Int): TestResult {
-        val reps = repTimes.size + if (partial) 1 else 0
-        val m = mutableListOf(Metric("reps", "Stands in 30 s", reps.toDouble(), "", 0, conf(Conf.HIGH)))
-        if (repTimes.isNotEmpty()) {
-            m += Metric("mean", "Average time per stand", repTimes.mean(), "s", 1, conf(Conf.HIGH))
-            m += Metric("slow", "Slowest stand", repTimes.max(), "s", 1, conf(Conf.HIGH))
-            m += Metric("fast", "Fastest stand", repTimes.min(), "s", 1, conf(Conf.HIGH))
+        val lengthS = (e / 1000).coerceAtMost(30.0)
+        val stoppedEarly = lengthS < 29.5
+        val reps = standAt.size + if (partial) 1 else 0
+        // A "stand cycle" is stand → sit → stand: the time between two consecutive stands.
+        // The first stand has no cycle before it, so it's reported on its own (it includes reaction time).
+        val cycles = standAt.zipWithNext { a, b -> (b - a) / 1000 }
+        val label = if (stoppedEarly) "Stands before stopping" else "Stands in 30 s"
+        val m = mutableListOf(Metric("reps", label, reps.toDouble(), "", 0, conf(Conf.HIGH)))
+        if (stoppedEarly) m += Metric("len", "Stopped early at", lengthS, "s", 0, conf(Conf.HIGH))
+        if (cycles.isNotEmpty()) {
+            m += Metric("mean", "Average time per stand", cycles.mean(), "s", 1, conf(Conf.HIGH))
+            m += Metric("slow", "Slowest stand", cycles.max(), "s", 1, conf(Conf.HIGH))
+            m += Metric("fast", "Fastest stand", cycles.min(), "s", 1, conf(Conf.HIGH))
         }
-        if (repTimes.size >= 6) {
-            val third = repTimes.size / 3
-            val first = repTimes.take(third).mean()
-            val last = repTimes.takeLast(third).mean()
+        standAt.firstOrNull()?.let { m += Metric("first", "First stand, from Go", it / 1000, "s", 1, conf(Conf.MEDIUM)) }
+        if (cycles.size >= 6) {
+            val third = cycles.size / 3
+            val first = cycles.take(third).mean()
+            val last = cycles.takeLast(third).mean()
             m += Metric("fatigue", "Slow-down, first to last third", (last - first) / first * 100, "%", 0, conf(Conf.MEDIUM))
         }
-        val notes = if (partial) listOf("A stand more than halfway up at 30 s was counted, as the standard test does.") else emptyList()
-        val chart = if (repTimes.isEmpty()) null
-        else Chart("Time per stand", repTimes.indices.map { "${it + 1}" }, repTimes.map { it.toFloat() }, "s")
-        return TestResult(kind, m, chart, qPct, sideName, 30.0, notes)
+        val notes = buildList {
+            if (partial) add("A stand more than halfway up at 30 s was counted, as the standard test does.")
+            if (stoppedEarly) add("Stopped before 30 s, so the count can't be compared with the standard test.")
+            if (cycles.isNotEmpty()) add("Stand times are full sit-to-stand cycles, timed from one stand to the next.")
+        }
+        val chart = if (cycles.isEmpty()) null
+        else Chart("Time per stand", cycles.indices.map { "${it + 2}" }, cycles.map { it.toFloat() }, "s")
+        return TestResult(kind, m, chart, qPct, sideName, lengthS, notes)
     }
 }
 

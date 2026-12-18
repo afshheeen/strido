@@ -82,7 +82,7 @@ class KadamController(private val ctx: Context) {
 
         side.update(f)
         sideLeft.value = side.left
-        val q = QualityCheck.eval(f, side.left, fps.value, level.tilt.value)
+        val q = QualityCheck.eval(f, side.left, fps.value, level.tilt.value, engine.stats.brightness)
         frame.value = f
         quality.value = q
 

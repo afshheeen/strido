@@ -29,8 +29,10 @@ object NoteWriter {
 
         when (r.kind) {
             TestKind.STS -> {
-                t("30-second sit-to-stand: ")
-                m("reps")?.let { n(it.text); t(" full stands") }
+                val len = m("len")
+                if (len != null) { t("Sit-to-stand, stopped early at "); n(len.text); t(" s: ") }
+                else t("30-second sit-to-stand: ")
+                m("reps")?.let { n(it.text); t(" stands") }
                 m("mean")?.let { t(". Average time per stand "); n(it.text); t(" s") }
                 m("slow")?.let { t(", slowest "); n(it.text); t(" s") }
                 t(".")

@@ -82,6 +82,15 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
     val sideLeft by ctrl.sideLeft.collectAsState()
     val err by ctrl.error.collectAsState()
     var count by remember { mutableIntStateOf(0) }
+    // Each warning stays on screen for a second after it was last seen, so the list doesn't flicker.
+    val seen = remember { mutableMapOf<String, Long>() }
+    var warnings by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(quality) {
+        val now = System.currentTimeMillis()
+        quality.issues.forEach { seen[it] = now }
+        seen.entries.removeAll { now - it.value > 1000 }
+        warnings = seen.keys.sortedBy { quality.issues.indexOf(it).let { i -> if (i < 0) 99 else i } }
+    }
     var showDiag by remember { mutableStateOf(false) }   // tap the fps badge to show
     var diag by remember { mutableStateOf(ctrl.engine.stats) }
     LaunchedEffect(Unit) {
@@ -166,8 +175,16 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                 if (phase == Phase.IDLE) {
                     Eyebrow("Setup", K.Dim)
                     Body(kind.setup, K.Soft, 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    if (warnings.isEmpty()) Body("✓ Framing, light and level look good", K.Good, 13.sp)
+                    else {
+                        Eyebrow("Check before you start", K.Warn)
+                        warnings.forEach { Body("⚠ $it", K.Warn, 13.sp) }
+                        Body("You can still start. Results will carry lower confidence.", K.Dim, 12.sp)
+                    }
+                } else if (phase != Phase.DONE) {
+                    warnings.firstOrNull()?.let { Body("⚠ $it", qualityColor(quality.score), 13.sp) }
                 }
-                quality.reason?.let { if (phase != Phase.DONE) Body("⚠ $it", qualityColor(quality.score), 13.sp) }
                 err?.let { Body(it, K.Bad, 12.sp) }
                 if (showDiag) {
                     val d = diag
@@ -180,7 +197,7 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                 }
             }
             when (phase) {
-                Phase.IDLE -> KButton("Start test", Modifier.fillMaxWidth(), enabled = frame != null) { start() }
+                Phase.IDLE -> KButton(if (warnings.isEmpty()) "Start test" else "Start anyway", Modifier.fillMaxWidth()) { start() }
                 Phase.COUNTDOWN -> KButton("Get ready…", Modifier.fillMaxWidth(), enabled = false) {}
                 Phase.RUNNING -> KButton(if (kind == TestKind.STS) "Stop early" else "Stop", Modifier.fillMaxWidth(), primary = false) { ctrl.stop() }
                 Phase.DONE -> KButton("Opening results…", Modifier.fillMaxWidth(), enabled = false) {}
