@@ -202,6 +202,11 @@ object AiNoteWriter {
             """seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|twice|double|triple)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // "one" is usually a pronoun ("one of the reps"), so it only counts when it's a count of something.
+    private val oneCount = Regex(
+        """\bone\s+(rep|reps|stand|stands|step|steps|set|sets|second|seconds|degree|degrees|bend|bends|time|times)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun prompt(r: TestResult, prev: SavedSession?): String = buildString {
         appendLine("You write short progress notes for a physiotherapist.")
@@ -254,6 +259,7 @@ object AiNoteWriter {
             if (allowed.none { abs(it - v) < 1e-6 } && allowed.none { abs(it - abs(v)) < 1e-6 }) bad += mt.value
         }
         numberWords.findAll(text).forEach { bad += "\"${it.value}\"" }
+        oneCount.findAll(text).forEach { bad += "\"${it.value}\"" }
         if (bad.isNotEmpty()) return AiOutcome(null, text, bad.distinct(), null, secs())
 
         val segs = mutableListOf<Seg>()
@@ -291,6 +297,7 @@ object AiNoteWriter {
         TestKind.TUG -> "Timed Up and Go"
         TestKind.ROM -> "Knee range of motion"
         TestKind.GAIT -> "Walking timing"
+        else -> "Home exercise: ${k.title} (reps checked against the physiotherapist's plan)"
     }
 
     private fun round(v: Double, d: Int): Double {

@@ -53,6 +53,13 @@ class AiNoteCheckTest {
         assertTrue(out.rejected.any { it.contains("eight") })
     }
 
+    @Test fun rejectsOneAsACountButNotAsAPronoun() {
+        val bad = AiNoteWriter.review("The patient completed one stand more than before, 8 in total.", sts, prev)
+        assertNull(bad.note)
+        val ok = AiNoteWriter.review("The patient completed 8 stands; one of them was slower at 4.0 s.", sts, prev)
+        assertNotNull(ok.note)
+    }
+
     @Test fun stripsMarkdownAndLabel() {
         val out = AiNoteWriter.review("**Note:** The patient completed 8 stands in 30 seconds.", sts, null)
         val note = assertNotNullNote(out)

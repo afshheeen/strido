@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.coldchocolate.kadam.KadamController
 import com.coldchocolate.kadam.data.LocalModel
+import com.coldchocolate.kadam.data.PlanStore
+import com.coldchocolate.kadam.tests.PlanItem
 import com.coldchocolate.kadam.data.SessionStore
 import kotlinx.coroutines.launch
 import com.coldchocolate.kadam.data.Speaker
@@ -47,6 +49,7 @@ sealed interface Screen {
     data class Test(val kind: TestKind) : Screen
     data object Results : Screen
     data object Audit : Screen
+    data object Plan : Screen
 }
 
 @Composable
@@ -55,6 +58,9 @@ fun KadamApp() {
     val ctrl = remember { KadamController(ctx) }
     val store = remember { SessionStore(ctx) }
     val speaker = remember { Speaker(ctx) }
+    val planStore = remember { PlanStore(ctx) }
+    var plan by remember { mutableStateOf(planStore.load()) }
+    var exercisesTab by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         ctrl.level.start()
         onDispose { ctrl.close(); speaker.close() }
@@ -67,6 +73,7 @@ fun KadamApp() {
     BackHandler(enabled = screen != Screen.Home) {
         screen = when (screen) {
             Screen.Audit -> auditFrom
+            Screen.Plan -> Screen.Home
             else -> { ctrl.reset(); Screen.Home }
         }
     }
@@ -82,7 +89,17 @@ fun KadamApp() {
                 engineName = ctrl.engine.delegateName,
                 onTest = { ctrl.select(it); screen = Screen.Test(it) },
                 onAudit = { auditFrom = Screen.Home; screen = Screen.Audit },
+                exercisesTab = exercisesTab,
+                onTab = { exercisesTab = it },
+                exercises = {
+                    ExercisesPanel(
+                        plan, store,
+                        onStart = { p: PlanItem -> ctrl.select(p.kind, p); screen = Screen.Test(p.kind) },
+                        onEditPlan = { screen = Screen.Plan },
+                    )
+                },
             )
+            Screen.Plan -> PlanScreen(plan, onChange = { plan = it; planStore.save(it) }, onBack = { screen = Screen.Home })
             is Screen.Test -> TestScreen(
                 ctrl, speaker, s.kind,
                 onBack = { ctrl.reset(); screen = Screen.Home },
@@ -100,7 +117,14 @@ fun KadamApp() {
 }
 
 @Composable
-fun HomeScreen(engineName: String, onTest: (TestKind) -> Unit, onAudit: () -> Unit) {
+fun HomeScreen(
+    engineName: String,
+    onTest: (TestKind) -> Unit,
+    onAudit: () -> Unit,
+    exercisesTab: Boolean,
+    onTab: (Boolean) -> Unit,
+    exercises: @Composable () -> Unit,
+) {
     Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(Modifier.width(260.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Eyebrow("Rehab tests · on device")
@@ -111,7 +135,14 @@ fun HomeScreen(engineName: String, onTest: (TestKind) -> Unit, onAudit: () -> Un
             KButton("Privacy audit", Modifier.fillMaxWidth(), primary = false, onClick = onAudit)
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val kinds = TestKind.entries
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                listOf(false to "Clinic tests", true to "Home exercises").forEach { (ex, label) ->
+                    Text(label, color = if (exercisesTab == ex) K.Volt else K.Dim, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickableNoRipple { onTab(ex) })
+                }
+            }
+            if (exercisesTab) { exercises(); return@Column }
+            val kinds = TestKind.entries.filter { !it.exercise }
             for (row in kinds.chunked(2)) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     row.forEachIndexed { i, k ->

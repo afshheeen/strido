@@ -129,6 +129,9 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
     val tilt by ctrl.level.tilt.collectAsState()
     val sideLeft by ctrl.sideLeft.collectAsState()
     val err by ctrl.error.collectAsState()
+    val cue by ctrl.cue.collectAsState()
+    // Spoken exercise feedback ("Hold", "Keep your knee straight"). Silent when analysing a video.
+    LaunchedEffect(cue) { if (video == null && phase == Phase.RUNNING) cue?.let { speaker.say(it.second) } }
     var count by remember { mutableIntStateOf(0) }
     // Each warning stays on screen for a second after it was last seen, so the list doesn't flicker.
     val seen = remember { mutableMapOf<String, Long>() }
@@ -148,7 +151,7 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
 
     LaunchedEffect(phase) {
         if (phase == Phase.DONE) {
-            if (video == null) speaker.say("Stop")
+            if (video == null && !kind.exercise) speaker.say("Stop")
             delay(700)
             onDone()
         }
@@ -161,7 +164,13 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                 count = i; speaker.say("$i"); delay(1000)
             }
             count = 0
-            speaker.say(if (kind == TestKind.STS) "Go. Stand up and sit down as many times as you can." else "Go")
+            speaker.say(
+                when {
+                    kind == TestKind.STS -> "Go. Stand up and sit down as many times as you can."
+                    kind.exercise -> "Begin. Move slowly."
+                    else -> "Go"
+                }
+            )
             ctrl.begin()
         }
     }
@@ -281,7 +290,7 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                 } else KButton(if (warnings.isEmpty()) "Start test" else "Start anyway", Modifier.fillMaxWidth()) { start() }
                 Phase.COUNTDOWN -> KButton("Get ready…", Modifier.fillMaxWidth(), enabled = false) {}
                 Phase.RUNNING -> if (video != null) KButton("Stop analysing", Modifier.fillMaxWidth(), primary = false) { ctrl.cancelVideo() }
-                else KButton(if (kind == TestKind.STS) "Stop early" else "Stop", Modifier.fillMaxWidth(), primary = false) { ctrl.stop() }
+                else KButton(if (kind == TestKind.STS) "Stop early" else if (kind.exercise) "Finish" else "Stop", Modifier.fillMaxWidth(), primary = false) { ctrl.stop() }
                 Phase.DONE -> KButton("Opening results…", Modifier.fillMaxWidth(), enabled = false) {}
             }
         }

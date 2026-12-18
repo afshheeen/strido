@@ -1,6 +1,7 @@
 package com.coldchocolate.kadam.data
 
 import com.coldchocolate.kadam.tests.TestKind
+import com.coldchocolate.kadam.tests.spec
 import com.coldchocolate.kadam.tests.TestResult
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -70,6 +71,22 @@ object NoteWriter {
                 if (l != null && rr != null) { t(". Left steps "); n(l.text); t(" s, right steps "); n(rr.text); t(" s") }
                 t(".")
                 compare(s, r, prev, "cadence", "steps per minute", 0)
+            }
+            else -> {
+                // Home exercises: reps against the plan, how many were done correctly, range reached.
+                val name = r.kind.spec?.angleName ?: "angle"
+                t("${r.kind.title}" + if (r.side != "Both") ", ${r.side.lowercase()} leg: " else ": ")
+                m("reps")?.let { n(it.text); t(" reps") }
+                val good = m("good"); val pct = m("pct")
+                if (good != null && pct != null) { t(", "); n(good.text); t(" done correctly ("); n(pct.text); t("%)") }
+                t(".")
+                m("best")?.let { t(" Best $name "); n(it.text); t("°") }
+                m("target")?.let { t(" against a target of "); n(it.text); t("°") }
+                m("avg")?.let { t(", average "); n(it.text); t("°") }
+                if (m("best") != null) t(".")
+                m("hold")?.let { t(" Average hold "); n(it.text); t(" s.") }
+                r.notes.firstOrNull { it.contains(" reps.") && it.contains(":") }?.let { t(" Most common problem: ${it.substringBefore(":").lowercase()}.") }
+                compare(s, r, prev, "pct", "% correct", 0)
             }
         }
         if (r.metrics.isEmpty()) {

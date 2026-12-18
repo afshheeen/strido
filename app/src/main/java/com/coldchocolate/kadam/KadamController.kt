@@ -17,6 +17,7 @@ import com.coldchocolate.kadam.pose.VideoPose
 import com.coldchocolate.kadam.pose.VideoSource
 import com.coldchocolate.kadam.pose.brightness
 import com.coldchocolate.kadam.tests.Readout
+import com.coldchocolate.kadam.tests.PlanItem
 import com.coldchocolate.kadam.tests.TestKind
 import com.coldchocolate.kadam.tests.TestResult
 import com.coldchocolate.kadam.tests.TestRun
@@ -43,6 +44,12 @@ class KadamController(private val ctx: Context) {
     val phase = MutableStateFlow(Phase.IDLE)
     val error = MutableStateFlow<String?>(null)
     val sideLeft = MutableStateFlow(true)
+    /** The latest spoken cue from an exercise (id makes repeats of the same words count). */
+    val cue = MutableStateFlow<Pair<Int, String>?>(null)
+    private var cueId = 0
+    /** The physio's plan for the selected exercise, if it is one. */
+    var plan: PlanItem? = null
+        private set
 
     /** Video mode: the frame being analysed (shown instead of the camera) and how far through the clip. */
     val videoFrame = MutableStateFlow<Bitmap?>(null)
@@ -71,7 +78,8 @@ class KadamController(private val ctx: Context) {
     private var run: TestRun? = null
     private val frameTimes = ArrayDeque<Double>()
 
-    fun select(k: TestKind) {
+    fun select(k: TestKind, p: PlanItem? = if (k == kind) plan else null) {
+        plan = p
         useVideo(false)
         synchronized(lock) {
             kind = k; run = null; result = null
@@ -83,7 +91,7 @@ class KadamController(private val ctx: Context) {
     fun begin() {
         auditBefore = StorageAuditor.snapshot(ctx)
         synchronized(lock) {
-            run = newRun(kind)
+            run = newRun(kind, plan)
             result = null
         }
         phase.value = Phase.RUNNING
@@ -127,7 +135,7 @@ class KadamController(private val ctx: Context) {
         videoStartMs = startMs
         frameTimes.clear()
         error.value = null
-        synchronized(lock) { run = newRun(kind); result = null }
+        synchronized(lock) { run = newRun(kind, plan); result = null }
         phase.value = Phase.RUNNING
         videoJob = scope.launch {
             try {
@@ -177,6 +185,7 @@ class KadamController(private val ctx: Context) {
             if (r != null && phase.value == Phase.RUNNING) {
                 r.frame(f, t, q, side.left)
                 readout.value = r.readout()
+                r.takeCue()?.let { cue.value = ++cueId to it }
                 if (r.finished) {
                     result = finish(r); run = null; done = true
                 }

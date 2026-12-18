@@ -11,7 +11,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-enum class TestKind(val title: String, val measures: String, val setup: String) {
+enum class TestKind(val title: String, val measures: String, val setup: String, val exercise: Boolean = false) {
     STS(
         "30 s Sit-to-Stand",
         "Stands in 30 seconds, time per stand, slow-down",
@@ -31,6 +31,38 @@ enum class TestKind(val title: String, val measures: String, val setup: String) 
         "Walking timing",
         "Cadence, step time, left vs right timing",
         "Phone side-on, about 3 m away. Walk across the frame at a normal pace, back and forth 2–3 times, then tap Stop.",
+    ),
+
+    // ---- home exercises (checked against the physio's plan; see Exercises.kt)
+    SLR(
+        "Straight leg raise",
+        "Leg lift height, knee kept straight, hold",
+        "Lie on your back, side-on to the phone, about 2 m away with the phone at floor level. Bend the far knee. Keep the near leg straight, lift it, hold, and lower slowly.",
+        exercise = true,
+    ),
+    HEEL_SLIDE(
+        "Heel slides",
+        "Knee bend reached on each slide",
+        "Lie on your back, side-on to the phone, about 2 m away with the phone at floor level. Slide the heel of the near leg towards you, bending the knee, then slide it back out.",
+        exercise = true,
+    ),
+    KNEE_EXT(
+        "Seated knee extension",
+        "Full straightening, hold, thigh stays down",
+        "Sit on a chair, side-on to the phone, about 2 m away. Straighten the near knee fully, hold, then lower slowly.",
+        exercise = true,
+    ),
+    MINI_SQUAT(
+        "Mini squat",
+        "Squat depth in range, hold, chest up",
+        "Stand side-on to the phone, about 2.5 m away. Hold a chair or counter if you need to. Bend both knees a little, hold, then stand up.",
+        exercise = true,
+    ),
+    BRIDGE(
+        "Glute bridge",
+        "Hips lifted into a line, hold",
+        "Lie on your back, knees bent and feet flat, side-on to the phone at floor level, about 2 m away. Lift your hips until shoulders, hips and knees are in a line. Hold, then lower.",
+        exercise = true,
     ),
 }
 
@@ -77,6 +109,11 @@ abstract class TestRun(val kind: TestKind) {
     @Volatile var finished = false
         protected set
     private var cached: TestResult? = null
+
+    /** Spoken feedback for the user. Only the newest cue is kept, so speech never lags behind. */
+    private var pendingCue: String? = null
+    protected fun say(text: String) { synchronized(this) { pendingCue = text } }
+    fun takeCue(): String? = synchronized(this) { pendingCue.also { pendingCue = null } }
 
     fun frame(f: PoseFrame?, t: Double, q: Quality, left: Boolean) {
         if (finished) return
@@ -406,9 +443,10 @@ class GaitTest : TestRun(TestKind.GAIT) {
     }
 }
 
-fun newRun(kind: TestKind): TestRun = when (kind) {
+fun newRun(kind: TestKind, plan: PlanItem? = null): TestRun = when (kind) {
     TestKind.STS -> StsTest()
     TestKind.TUG -> TugTest()
     TestKind.ROM -> RomTest()
     TestKind.GAIT -> GaitTest()
+    else -> ExerciseRun(kind, plan ?: PlanItem.default(kind))
 }
