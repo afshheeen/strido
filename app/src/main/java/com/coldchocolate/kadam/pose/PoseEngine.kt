@@ -140,26 +140,41 @@ class PoseEngine(
         val meta = pending.remove(result.timestampMs())
         val tMs = meta?.first ?: result.timestampMs().toDouble()
         val infer = meta?.let { SystemClock.uptimeMillis() - it.second } ?: 0L
-        val poses = result.landmarks()
-        if (poses.isEmpty()) {
+        val f = poseFrameOf(result, image.width, image.height, tMs, infer)
+        if (f == null) {
             if (delegateName == "GPU" && withPose == 0 && results >= FALLBACK_AFTER) wantCpu = true
             onResult(null, tMs); return
         }
         withPose++
-        val p = poses[0]
-        val arr = FloatArray(33 * 4)
-        for (i in 0 until minOf(33, p.size)) {
-            val l = p[i]
-            arr[i * 4] = l.x()
-            arr[i * 4 + 1] = l.y()
-            arr[i * 4 + 2] = l.z()
-            arr[i * 4 + 3] = l.visibility().orElse(1f)
-        }
-        onResult(PoseFrame(arr, image.width, image.height, tMs, infer), tMs)
+        onResult(f, tMs)
     }
 
-    /** Mean brightness 0-255 from a coarse grid; 0 means the camera is sending black frames. */
-    private fun brightness(b: Bitmap): Int {
+    fun close() {
+        landmarker?.close()
+        landmarker = null
+    }
+
+    private companion object { const val FALLBACK_AFTER = 300 }
+}
+
+/** Converts the first detected person into a [PoseFrame], or null when nobody was found. */
+internal fun poseFrameOf(result: PoseLandmarkerResult, w: Int, h: Int, tMs: Double, infer: Long): PoseFrame? {
+    val poses = result.landmarks()
+    if (poses.isEmpty()) return null
+    val p = poses[0]
+    val arr = FloatArray(33 * 4)
+    for (i in 0 until minOf(33, p.size)) {
+        val l = p[i]
+        arr[i * 4] = l.x()
+        arr[i * 4 + 1] = l.y()
+        arr[i * 4 + 2] = l.z()
+        arr[i * 4 + 3] = l.visibility().orElse(1f)
+    }
+    return PoseFrame(arr, w, h, tMs, infer)
+}
+
+/** Mean brightness 0-255 from a coarse grid; 0 means the camera is sending black frames. */
+internal fun brightness(b: Bitmap): Int {
         var sum = 0L; var n = 0
         val stepX = (b.width / 16).coerceAtLeast(1); val stepY = (b.height / 12).coerceAtLeast(1)
         var y = 0
@@ -173,12 +188,4 @@ class PoseEngine(
             y += stepY
         }
         return if (n == 0) -1 else (sum / n).toInt()
-    }
-
-    fun close() {
-        landmarker?.close()
-        landmarker = null
-    }
-
-    private companion object { const val FALLBACK_AFTER = 300 }
 }

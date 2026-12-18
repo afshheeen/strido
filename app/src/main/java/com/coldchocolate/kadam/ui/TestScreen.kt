@@ -1,6 +1,11 @@
 package com.coldchocolate.kadam.ui
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +59,9 @@ import com.coldchocolate.kadam.data.Speaker
 import com.coldchocolate.kadam.pose.Kin
 import com.coldchocolate.kadam.pose.L
 import com.coldchocolate.kadam.pose.PoseFrame
+import com.coldchocolate.kadam.pose.VideoSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.coldchocolate.kadam.tests.TestKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,8 +81,43 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
         }
     }
     var front by remember { mutableStateOf(false) }
-    DisposableEffect(front) {
-        ctrl.camera.bind(owner, previewView, front)
+
+    // ---- video mode: run the test on a recorded clip instead of the live camera
+    val videoScope = rememberCoroutineScope()
+    var video by remember { mutableStateOf<Uri?>(null) }
+    var videoName by remember { mutableStateOf("") }
+    var videoLenMs by remember { mutableStateOf(0L) }
+    var startMs by remember { mutableFloatStateOf(0f) }
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var previewSrc by remember { mutableStateOf<VideoSource?>(null) }
+    val videoFrame by ctrl.videoFrame.collectAsState()
+    val videoProgress by ctrl.videoProgress.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { ctrl.useVideo(true); startMs = 0f; preview = null; video = uri }
+    }
+    fun leaveVideo() { video = null; ctrl.useVideo(false) }
+    DisposableEffect(video) {
+        val uri = video
+        var src: VideoSource? = null
+        val job = if (uri == null) null else videoScope.launch {
+            try {
+                src = withContext(Dispatchers.IO) { VideoSource(ctx, uri) }
+                videoName = src!!.name; videoLenMs = src!!.durationMs; previewSrc = src
+            } catch (e: Throwable) {
+                ctrl.error.value = "Couldn't open the video: ${e.message}"
+                video = null; ctrl.useVideo(false)
+            }
+        }
+        onDispose { job?.cancel(); previewSrc = null; src?.close() }
+    }
+    LaunchedEffect(previewSrc, startMs) {
+        val src = previewSrc ?: return@LaunchedEffect
+        delay(120)   // wait for the slider to settle
+        preview = withContext(Dispatchers.IO) { synchronized(src) { try { src.preview(startMs.toLong()) } catch (_: Throwable) { null } } }
+    }
+
+    DisposableEffect(front, video) {
+        if (video == null) ctrl.camera.bind(owner, previewView, front)
         onDispose { ctrl.camera.unbind() }
     }
 
@@ -100,7 +148,7 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
 
     LaunchedEffect(phase) {
         if (phase == Phase.DONE) {
-            speaker.say("Stop")
+            if (video == null) speaker.say("Stop")
             delay(700)
             onDone()
         }
@@ -121,12 +169,19 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
     Row(Modifier.fillMaxSize()) {
         // ---------------------------------------------------------------- camera + overlay
         Box(Modifier.weight(0.64f).fillMaxHeight().background(Color.Black)) {
-            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-            Canvas(Modifier.fillMaxSize()) { frame?.let { drawSkeleton(it, front, sideLeft) } }
+            if (video == null) {
+                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                Canvas(Modifier.fillMaxSize()) { frame?.let { drawSkeleton(it, front, sideLeft) } }
+            } else {
+                val shown = if (phase == Phase.IDLE) preview else videoFrame ?: preview
+                shown?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                if (phase != Phase.IDLE) Canvas(Modifier.fillMaxSize()) { frame?.let { drawSkeleton(it, false, sideLeft) } }
+            }
 
             Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Quality: ${quality.label}", qualityColor(quality.score))
-                Pill(
+                if (video != null && phase == Phase.IDLE) Pill("Recorded video", K.Ink2, K.Volt)
+                else Pill("Quality: ${quality.label}", qualityColor(quality.score))
+                if (video == null) Pill(
                     "Level ${String.format(Locale.US, "%.1f", abs(tilt))}°",
                     if (abs(tilt) <= 2f) K.Good else if (abs(tilt) <= 5f) K.Warn else K.Bad,
                 )
@@ -154,8 +209,10 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("←  Tests", color = K.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f).clickableNoRipple(onBack))
-                Text(if (front) "Front camera" else "Back camera", color = K.Dim, fontSize = 13.sp,
+                if (video == null) Text(if (front) "Front camera" else "Back camera", color = K.Dim, fontSize = 13.sp,
                     modifier = Modifier.clickableNoRipple { if (phase == Phase.IDLE) front = !front })
+                else if (phase == Phase.IDLE) Text("Use camera", color = K.Dim, fontSize = 13.sp,
+                    modifier = Modifier.clickableNoRipple { leaveVideo() })
             }
             Eyebrow(kind.title)
             val r = readout
@@ -172,7 +229,25 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                 )
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (phase == Phase.IDLE) {
+                if (phase == Phase.IDLE && video != null) {
+                    Eyebrow("Recorded video", K.Dim)
+                    Body(videoName + if (videoLenMs > 0) " · ${secs(videoLenMs.toFloat())} s" else "", K.Soft, 13.sp)
+                    if (videoLenMs > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        Body("Test starts at ${secs(startMs)} s", K.Paper, 14.sp)
+                        Slider(
+                            value = startMs, onValueChange = { startMs = it },
+                            valueRange = 0f..(videoLenMs - 1000).coerceAtLeast(1).toFloat(),
+                            colors = SliderDefaults.colors(thumbColor = K.Volt, activeTrackColor = K.Volt, inactiveTrackColor = K.Line),
+                        )
+                        Body(
+                            "Drag to the moment the test begins." +
+                                if (kind == TestKind.STS) " The 30 seconds are counted from here." else "",
+                            K.Dim, 12.sp,
+                        )
+                    }
+                    Body("Warnings appear while the video is analysed.", K.Dim, 12.sp)
+                } else if (phase == Phase.IDLE) {
                     Eyebrow("Setup", K.Dim)
                     Body(kind.setup, K.Soft, 13.sp)
                     Spacer(Modifier.height(4.dp))
@@ -182,7 +257,11 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                         warnings.forEach { Body("⚠ $it", K.Warn, 13.sp) }
                         Body("You can still start. Results will carry lower confidence.", K.Dim, 12.sp)
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text("▶  Test from a recorded video", color = K.Volt, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickableNoRipple { picker.launch(arrayOf("video/*")) })
                 } else if (phase != Phase.DONE) {
+                    if (video != null && phase == Phase.RUNNING) Body("Analysing video… ${(videoProgress * 100).roundToInt()}%", K.Soft, 13.sp)
                     warnings.firstOrNull()?.let { Body("⚠ $it", qualityColor(quality.score), 13.sp) }
                 }
                 err?.let { Body(it, K.Bad, 12.sp) }
@@ -197,9 +276,12 @@ fun TestScreen(ctrl: KadamController, speaker: Speaker, kind: TestKind, onBack: 
                 }
             }
             when (phase) {
-                Phase.IDLE -> KButton(if (warnings.isEmpty()) "Start test" else "Start anyway", Modifier.fillMaxWidth()) { start() }
+                Phase.IDLE -> if (video != null) KButton("Analyse video", Modifier.fillMaxWidth(), enabled = videoLenMs > 0) {
+                    ctrl.runVideo(video!!, startMs.toLong())
+                } else KButton(if (warnings.isEmpty()) "Start test" else "Start anyway", Modifier.fillMaxWidth()) { start() }
                 Phase.COUNTDOWN -> KButton("Get ready…", Modifier.fillMaxWidth(), enabled = false) {}
-                Phase.RUNNING -> KButton(if (kind == TestKind.STS) "Stop early" else "Stop", Modifier.fillMaxWidth(), primary = false) { ctrl.stop() }
+                Phase.RUNNING -> if (video != null) KButton("Stop analysing", Modifier.fillMaxWidth(), primary = false) { ctrl.cancelVideo() }
+                else KButton(if (kind == TestKind.STS) "Stop early" else "Stop", Modifier.fillMaxWidth(), primary = false) { ctrl.stop() }
                 Phase.DONE -> KButton("Opening results…", Modifier.fillMaxWidth(), enabled = false) {}
             }
         }
@@ -241,3 +323,5 @@ private fun DrawScope.drawSkeleton(f: PoseFrame, mirror: Boolean, sideLeft: Bool
         drawContext.canvas.nativeCanvas.drawText(txt, p.x + 18f, p.y - 10f, paint)
     }
 }
+
+private fun secs(ms: Float) = String.format(Locale.US, "%.1f", ms / 1000f)

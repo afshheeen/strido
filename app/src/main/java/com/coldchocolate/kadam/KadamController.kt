@@ -1,6 +1,8 @@
 package com.coldchocolate.kadam
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import com.coldchocolate.kadam.data.AuditSnapshot
 import com.coldchocolate.kadam.data.StorageAuditor
 import com.coldchocolate.kadam.pose.CameraController
@@ -11,12 +13,24 @@ import com.coldchocolate.kadam.pose.PoseFrame
 import com.coldchocolate.kadam.pose.Quality
 import com.coldchocolate.kadam.pose.QualityCheck
 import com.coldchocolate.kadam.pose.SidePicker
+import com.coldchocolate.kadam.pose.VideoPose
+import com.coldchocolate.kadam.pose.VideoSource
+import com.coldchocolate.kadam.pose.brightness
 import com.coldchocolate.kadam.tests.Readout
 import com.coldchocolate.kadam.tests.TestKind
 import com.coldchocolate.kadam.tests.TestResult
 import com.coldchocolate.kadam.tests.TestRun
 import com.coldchocolate.kadam.tests.newRun
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class Phase { IDLE, COUNTDOWN, RUNNING, DONE }
@@ -30,6 +44,15 @@ class KadamController(private val ctx: Context) {
     val error = MutableStateFlow<String?>(null)
     val sideLeft = MutableStateFlow(true)
 
+    /** Video mode: the frame being analysed (shown instead of the camera) and how far through the clip. */
+    val videoFrame = MutableStateFlow<Bitmap?>(null)
+    val videoProgress = MutableStateFlow(0f)
+    @Volatile var videoMode = false
+        private set
+    private var videoStartMs = 0L
+    private var videoJob: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     var kind: TestKind = TestKind.STS
         private set
     var result: TestResult? = null
@@ -38,7 +61,9 @@ class KadamController(private val ctx: Context) {
         private set
 
     val level = LevelSensor(ctx)
-    val engine = PoseEngine(ctx, ::onPose) { error.value = it }
+    val engine: PoseEngine = PoseEngine(ctx, { f, t -> if (!videoMode) onPose(f, t, level.tilt.value, engine.stats.brightness) }) {
+        if (!videoMode) error.value = it
+    }
     val camera = CameraController(ctx, engine)
 
     private val side = SidePicker()
@@ -47,6 +72,7 @@ class KadamController(private val ctx: Context) {
     private val frameTimes = ArrayDeque<Double>()
 
     fun select(k: TestKind) {
+        useVideo(false)
         synchronized(lock) {
             kind = k; run = null; result = null
         }
@@ -66,15 +92,74 @@ class KadamController(private val ctx: Context) {
     fun stop() {
         synchronized(lock) {
             val r = run ?: return
-            result = r.result()
+            result = finish(r)
             run = null
         }
         phase.value = Phase.DONE
     }
 
+    private fun finish(r: TestRun): TestResult {
+        val res = r.result()
+        if (!videoMode) return res
+        val from = String.format(Locale.US, "%.1f", videoStartMs / 1000.0)
+        return res.copy(notes = res.notes + "Measured from a recorded video, starting $from s in. The video was only read, not saved.")
+    }
+
+    /** Switches between the live camera and a recorded video. */
+    fun useVideo(on: Boolean) {
+        videoJob?.cancel()
+        videoMode = on
+        videoFrame.value = null
+        videoProgress.value = 0f
+        frameTimes.clear()
+        error.value = null
+        if (on) {
+            quality.value = Quality(100, null, emptyList())
+            readout.value = null
+            fps.value = 0f
+        }
+    }
+
+    /** Runs the selected test on a video, from [startMs] into the clip, as fast as the phone can. */
+    fun runVideo(uri: Uri, startMs: Long) {
+        if (videoJob?.isActive == true) return
+        auditBefore = StorageAuditor.snapshot(ctx)
+        videoStartMs = startMs
+        frameTimes.clear()
+        error.value = null
+        synchronized(lock) { run = newRun(kind); result = null }
+        phase.value = Phase.RUNNING
+        videoJob = scope.launch {
+            try {
+                VideoSource(ctx, uri).use { src ->
+                    VideoPose(ctx).use { pose ->
+                        var n = 0
+                        var bright = -1
+                        src.forEachFrame(startMs) { bmp, tMs, progress ->
+                            ensureActive()
+                            val f = pose.detect(bmp, tMs)
+                            if (n++ % 15 == 0) bright = brightness(bmp)
+                            videoFrame.value = bmp
+                            videoProgress.value = progress
+                            onPose(f, tMs, 0f, bright)   // no tilt check: the phone that filmed it isn't this one
+                            phase.value == Phase.RUNNING
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+            } catch (e: Throwable) {
+                error.value = "Couldn't read the video: ${e.message}"
+            }
+            // End of the clip (or Stop) before the test finished by itself.
+            if (phase.value == Phase.RUNNING) stop()
+        }
+    }
+
+    fun cancelVideo() { videoJob?.cancel() }
+
     fun reset() = select(kind)
 
-    private fun onPose(f: PoseFrame?, t: Double) {
+    private fun onPose(f: PoseFrame?, t: Double, tilt: Float, bright: Int) {
         // frame rate over the last second
         frameTimes.addLast(t)
         while (frameTimes.size > 1 && t - frameTimes.first() > 1000) frameTimes.removeFirst()
@@ -82,7 +167,7 @@ class KadamController(private val ctx: Context) {
 
         side.update(f)
         sideLeft.value = side.left
-        val q = QualityCheck.eval(f, side.left, fps.value, level.tilt.value, engine.stats.brightness)
+        val q = QualityCheck.eval(f, side.left, fps.value, tilt, bright)
         frame.value = f
         quality.value = q
 
@@ -93,7 +178,7 @@ class KadamController(private val ctx: Context) {
                 r.frame(f, t, q, side.left)
                 readout.value = r.readout()
                 if (r.finished) {
-                    result = r.result(); run = null; done = true
+                    result = finish(r); run = null; done = true
                 }
             } else if (phase.value != Phase.DONE) {
                 val knee = f?.let { Kin.kneeFlex(it, side.left).roundToInt().toString() } ?: "—"
@@ -104,6 +189,7 @@ class KadamController(private val ctx: Context) {
     }
 
     fun close() {
+        scope.cancel()
         camera.unbind()
         engine.close()
         level.stop()
