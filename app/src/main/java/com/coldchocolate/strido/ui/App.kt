@@ -50,6 +50,7 @@ sealed interface Screen {
     data object Results : Screen
     data object Audit : Screen
     data object Plan : Screen
+    data object History : Screen
 }
 
 @Composable
@@ -74,6 +75,7 @@ fun StridoApp() {
         screen = when (screen) {
             Screen.Audit -> auditFrom
             Screen.Plan -> Screen.Home
+            Screen.History -> Screen.Home
             else -> { ctrl.reset(); Screen.Home }
         }
     }
@@ -89,6 +91,7 @@ fun StridoApp() {
                 engineName = ctrl.engine.delegateName,
                 onTest = { ctrl.select(it); screen = Screen.Test(it) },
                 onAudit = { auditFrom = Screen.Home; screen = Screen.Audit },
+                onHistory = { screen = Screen.History },
                 exercisesTab = exercisesTab,
                 onTab = { exercisesTab = it },
                 exercises = {
@@ -109,8 +112,10 @@ fun StridoApp() {
                 ctrl, store,
                 onAgain = { ctrl.select(ctrl.kind); screen = Screen.Test(ctrl.kind) },
                 onAudit = { auditFrom = Screen.Results; screen = Screen.Audit },
+                onHistory = { screen = Screen.History },
                 onHome = { ctrl.reset(); screen = Screen.Home },
             )
+            Screen.History -> HistoryScreen(store, onBack = { screen = Screen.Home })
             Screen.Audit -> AuditScreen(ctrl, onBack = { screen = auditFrom })
         }
     }
@@ -121,6 +126,7 @@ fun HomeScreen(
     engineName: String,
     onTest: (TestKind) -> Unit,
     onAudit: () -> Unit,
+    onHistory: () -> Unit,
     exercisesTab: Boolean,
     onTab: (Boolean) -> Unit,
     exercises: @Composable () -> Unit,
@@ -132,6 +138,7 @@ fun HomeScreen(
             Body("Physiotherapy tests measured by the camera. Offline, and no video is ever saved.", size = 13.sp)
             Spacer(Modifier.weight(1f))
             AiModelCard()
+            KButton("Progress · trends", Modifier.fillMaxWidth(), primary = false, onClick = onHistory)
             KButton("Privacy audit", Modifier.fillMaxWidth(), primary = false, onClick = onAudit)
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {

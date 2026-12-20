@@ -15,6 +15,7 @@ Updated at the end of each piece of work. Newest first within each section.
 
 | Date | Commit | What |
 |---|---|---|
+| 18 Dec 2026 | – | **Progress (history) screen.** A "Progress · trends" button on Home and a "Progress" button on Results open a new screen for the physio: pick a test on the left; on the right see the latest value of that test's headline number, a first-vs-latest line, a trend chart over all saved sessions, and a list of sessions (date, value, note snippet). The trend is built by `data/History.kt` (`headlineMetric`, `trend`) with 3 unit tests. By design it shows **no normal ranges or cut-offs** — only the patient's own numbers. Also fixed the Privacy audit "Permissions requested" row: a long permission list squeezed the label to one character per line (`KV` in `Theme.kt` now shares the row width with the value). |
 | 18 Dec 2026 | `f3d7202` | **Exercise mode.** "Home exercises" tab with five exercises: straight leg raise, heel slides, seated knee extension, mini squat, glute bridge. The physio sets each one's sets, reps, target angle and hold on a plan screen (saved as `plan.json`, numbers only). During the exercise the app counts reps against the plan and checks each one: reached the target (±5°), held long enough, didn't go too far, and the guard held (knee straight in a leg raise, thigh on the chair, chest up in a squat). Spoken cues ("Hold", "Keep your knee straight", "Set 1 done"). Results, AI note, saving and video mode all work for exercises. The tab shows each exercise's week so far: sessions, reps, % done correctly. 7 unit tests with simulated movements. Also: the AI checker now catches "one" used as a count ("one stand"). |
 | 18 Dec 2026 | – | Study guide brought up to date: AI note, two builds, video mode, sit-to-stand fixes, warnings; exercise mode described as in progress. |
 | 18 Dec 2026 | `1d24f5e` | **Video mode.** Run any test on a recorded clip: pick a video, slide to the start point, analyse. Uses the clip's own timestamps; clip is only read, never saved. |
@@ -33,17 +34,17 @@ Updated at the end of each piece of work. Newest first within each section.
 
 1. **Test exercise mode on the phone**: record each of the five exercises done well and done with the classic mistake (bent knee, short lift, short hold, too deep, leaning); run them through video mode; tune thresholds.
 2. **Accuracy check** with recorded clips: true counts and stopwatch times in the filenames, compare with the app's numbers. Evidence for the deck.
-3. **Patient history screen**: trend charts from saved sessions (the data is already stored).
-4. **Demo video and team video** for the Round 2 form.
-5. **Study guide**: mark exercise mode as built (it says in progress).
-6. **Deck updates**: AI note is now built, video mode, exercise mode; remove the phone number from the cover before sharing publicly; decide on the accuracy slide.
-7. Later: a per-exercise progress chart for the physio (range over weeks), front-facing setup (knee caving in, hip abduction), shoulder exercises, 60 fps capture, heat check during long sessions.
+3. **Demo video and team video** for the Round 2 form.
+4. **Study guide**: keep it in step with the code (exercise mode is built; the new Progress screen is written up in section 8).
+5. **Deck updates**: AI note is now built, video mode, exercise mode; remove the phone number from the cover before sharing publicly; decide on the accuracy slide.
+6. Later: a per-exercise progress chart for the physio (range over weeks), front-facing setup (knee caving in, hip abduction), shoulder exercises, 60 fps capture, heat check during long sessions.
 
 ## Decisions
 
 - **No internet permission, ever.** Android permissions are app-wide; adding one for downloads would break the privacy claim and the audit screen. Models are bundled or added from storage.
 - **Warnings, never blocking.** Poor setup lowers confidence labels; the user can always start.
 - **The AI only phrases; it never measures.** Every number it writes must match a measurement or the template note is used.
+- **Progress shows one number per test and no normal ranges.** The physio reads the trend and interprets it; the app never states what is "good" or "at risk".
 - **Gemma 3 1B (int4) is bundled only in `Strido-AI.apk`.** The model file is git-ignored; the Gemma terms notice is shown in the app and shipped as `MODEL_NOTICE.txt`. Pitch material says "on-device AI", not the model name.
 - **Exercises come only from the physio's plan.** The app checks form; it doesn't prescribe. Cues are guidance, not a clinical judgement.
 - **Commits are authored by the team only** (no Claude co-author line from `1d24f5e` on).
@@ -52,4 +53,4 @@ Updated at the end of each piece of work. Newest first within each section.
 
 - `gradlew assembleLiteDebug` → `Strido.apk` (~67 MB)
 - `gradlew assembleAiDebug` → `Strido-AI.apk` (~596 MB; needs `app/src/ai/assets/note_model.task`)
-- `gradlew testLiteDebugUnitTest` → unit tests (14: AI checker 7, exercise checker 7)
+- `gradlew testLiteDebugUnitTest` → unit tests (17: AI checker 7, exercise checker 7, history trend 3)

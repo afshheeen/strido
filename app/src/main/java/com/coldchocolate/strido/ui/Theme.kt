@@ -119,7 +119,10 @@ fun qualityColor(score: Int) = when {
 fun KV(k: String, v: String, unit: String = "", accent: Color = K.Paper, extra: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(k, color = K.Soft, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(v, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        // Share the row with the label so a long value (for example the permission list) wraps in
+        // place instead of squeezing the label into a one-character-per-line column.
+        Text(v, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         if (unit.isNotEmpty()) Text(" $unit", color = K.Soft, fontSize = 13.sp)
         if (extra != null) { Box(Modifier.width(8.dp)); extra() }
     }

@@ -45,7 +45,7 @@ import com.coldchocolate.strido.tests.Chart
 import com.coldchocolate.strido.tests.Conf
 
 @Composable
-fun ResultsScreen(ctrl: StridoController, store: SessionStore, onAgain: () -> Unit, onAudit: () -> Unit, onHome: () -> Unit) {
+fun ResultsScreen(ctrl: StridoController, store: SessionStore, onAgain: () -> Unit, onAudit: () -> Unit, onHistory: () -> Unit, onHome: () -> Unit) {
     val r = ctrl.result ?: run { onHome(); return }
     val prev = remember(r) { store.last(r.kind) }
     val template = remember(r) { NoteWriter.write(r, prev) }
@@ -151,6 +151,7 @@ fun ResultsScreen(ctrl: StridoController, store: SessionStore, onAgain: () -> Un
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 KButton("Privacy audit", Modifier.weight(1f), primary = false, onClick = onAudit)
+                KButton("Progress", Modifier.weight(1f), primary = false, onClick = onHistory)
                 KButton("All tests", Modifier.weight(1f), primary = false, onClick = onHome)
             }
         }
