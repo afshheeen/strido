@@ -5,8 +5,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import com.coldchocolate.strido.tests.TestKind
 import com.coldchocolate.strido.tests.TestResult
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -93,19 +95,52 @@ fun bytes(n: Long): String = when {
 
 /* ---------------------------------------------------------------- Voice cues */
 
+enum class SpeakResult { STARTED, NOT_READY, VOICE_MISSING }
+
 class Speaker(ctx: Context) {
     private var ready = false
-    private val tts: TextToSpeech = TextToSpeech(ctx) { status ->
-        if (status == TextToSpeech.SUCCESS) ready = true
-    }
+    private var nextId = 0
+    val speaking = MutableStateFlow(false)
+    private lateinit var tts: TextToSpeech
 
     init {
-        tts.setSpeechRate(1.05f)
-        try { tts.language = Locale("en", "IN") } catch (_: Exception) {}
+        tts = TextToSpeech(ctx) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ready = true
+                try { tts.language = Locale("en", "IN") } catch (_: Exception) {}
+                tts.setSpeechRate(1.05f)
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { speaking.value = true }
+                    override fun onDone(utteranceId: String?) { speaking.value = false }
+                    override fun onError(utteranceId: String?) { speaking.value = false }
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) { speaking.value = false }
+                })
+            }
+        }
     }
 
     fun say(text: String) {
-        if (ready) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, text)
+        if (!ready) return
+        try { tts.language = Locale("en", "IN") } catch (_: Exception) {}
+        tts.setSpeechRate(1.05f)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cue_${nextId++}")
+    }
+
+    fun speakNote(text: String, locale: Locale): SpeakResult {
+        if (!ready) return SpeakResult.NOT_READY
+        var res = try { tts.setLanguage(locale) } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
+        if (res < TextToSpeech.LANG_AVAILABLE) {
+            res = try { tts.setLanguage(Locale(locale.language)) } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
+        }
+        if (res < TextToSpeech.LANG_AVAILABLE) return SpeakResult.VOICE_MISSING
+        tts.setSpeechRate(0.95f)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "note_${nextId++}")
+        return SpeakResult.STARTED
+    }
+
+    fun stop() {
+        if (ready) tts.stop()
+        speaking.value = false
     }
 
     fun close() = tts.shutdown()

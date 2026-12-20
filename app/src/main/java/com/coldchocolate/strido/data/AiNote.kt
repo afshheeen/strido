@@ -192,11 +192,11 @@ data class AiOutcome(
 
 /**
  * Asks the on-device model to phrase the note, then checks it.
- * The model never measures anything: it gets the finished numbers and may only repeat them.
- * Any number it writes that doesn't match a measurement rejects the whole draft.
+ * The model never measures anything: it gets the finished numbers and deterministic coaching facts
+ * and may only repeat them. Any number it writes that doesn't match rejects the whole draft.
  */
 object AiNoteWriter {
-    private val numberRe = Regex("""(?<![\w.])-?\d+(?:\.\d+)?""")
+    private val numberRe = Regex("""(?<![\p{L}\p{M}\p{N}.])-?\p{Nd}+(?:\.\p{Nd}+)?""")
     private val numberWords = Regex(
         """\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|""" +
             """seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|twice|double|triple)\b""",
@@ -207,13 +207,43 @@ object AiNoteWriter {
         """\bone\s+(rep|reps|stand|stands|step|steps|set|sets|second|seconds|degree|degrees|bend|bends|time|times)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val hindiNumberWords = Regex(
+        """(?<![\p{L}\p{M}\p{N}])(तीन|चार|पांच|पाँच|छह|छै|सात|आठ|नौ|दस|ग्यारह|बारह|तेरह|चौदह|पंद्रह|पन्द्रह|""" +
+            """सोलह|सत्रह|अठारह|उन्नीस|बीस|तीस|चालीस|पचास|साठ|सत्तर|अस्सी|नब्बे|सौ|हजार|हज़ार|दोगुना|दुगुना)(?![\p{L}\p{M}\p{N}])""",
+    )
+    // "दो" can mean "give" ("ध्यान दो") and "एक" can mean "a", so only reject them before a count/unit word.
+    private val hindiOneTwoCount = Regex(
+        """(?<![\p{L}\p{M}\p{N}])(एक|दो)\s+(रेप|रेप्स|बार|सेकंड|डिग्री|सेट|कदम)(?![\p{L}\p{M}\p{N}])""",
+    )
+    private val tamilNumberWords = Regex(
+        """(?<![\p{L}\p{M}\p{N}])(இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பத்து|இருபது|முப்பது|நாற்பது|ஐம்பது|அறுபது|நூறு)(?![\p{L}\p{M}\p{N}])""",
+    )
+    private val teluguNumberWords = Regex(
+        """(?<![\p{L}\p{M}\p{N}])(రెండు|మూడు|నాలుగు|ఐదు|ఆరు|ఏడు|ఎనిమిది|తొమ్మిది|పది|ఇరవై|ముప్పై|నలభై|యాభై|అరవై|వంద)(?![\p{L}\p{M}\p{N}])""",
+    )
 
-    fun prompt(r: TestResult, prev: SavedSession?): String = buildString {
-        appendLine("You write short progress notes for a physiotherapist.")
-        appendLine("Write 2 to 4 plain sentences about this test, in the third person (\"The patient ...\").")
+    fun prompt(
+        r: TestResult,
+        prev: SavedSession?,
+        audience: Audience = Audience.PHYSIO,
+        lang: NoteLang = NoteLang.EN,
+    ): String = buildString {
+        if (audience == Audience.PATIENT) {
+            appendLine("You write short, encouraging plain-language summaries for a physiotherapy patient.")
+            appendLine("Write 2 to 4 simple sentences directly to the patient (\"You ...\").")
+            if (lang != NoteLang.EN) {
+                appendLine("Write in simple everyday ${lang.englishName} script. Write EVERY number as standard 0-9 digits, exactly as listed below.")
+            }
+            if (r.coaching != null) {
+                appendLine("Write a post-session coaching report comparing their session to the physiotherapist's plan. Cite the exact numbers, mention the top form issue (and if it happened mostly in later reps), and include the given movement cue.")
+            }
+        } else {
+            appendLine("You write short progress notes for a physiotherapist.")
+            appendLine("Write 2 to 4 plain sentences about this test, in the third person (\"The patient ...\").")
+        }
         appendLine("Rules:")
         appendLine("- Use only the numbers listed below, written exactly as shown, as digits. Write no other number, date or age.")
-        appendLine("- Do not diagnose, give advice or guess causes.")
+        appendLine("- Do not diagnose, invent advice or guess causes.")
         appendLine("- No headings, lists or markdown. Plain sentences only.")
         appendLine()
         appendLine("Test: ${testName(r.kind)}")
@@ -222,6 +252,21 @@ object AiNoteWriter {
         r.metrics.forEach { m ->
             val unit = if (m.unit.isEmpty()) "" else " ${m.unit}"
             appendLine("- ${m.label}: ${m.text}$unit (${m.conf.label.lowercase()} confidence)")
+        }
+        r.coaching?.let { c ->
+            appendLine("Plan comparison:")
+            appendLine("- Planned reps: ${c.plannedReps} (${c.setsPlanned} sets of ${c.repsPerSet})")
+            appendLine("- Completed reps: ${c.doneReps}, clean reps: ${c.goodReps} (${c.goodPct}%)")
+            appendLine("- Target ${c.angleName}: ${c.targetDeg}°, average: ${c.avgDeg}°, best: ${c.bestDeg}°, reps reaching target: ${c.reachedTargetReps}/${c.doneReps}")
+            if (c.shortfallDeg > 0) appendLine("- Average shortfall from target: ${c.shortfallDeg}°")
+            if (c.targetHoldS > 0 && c.avgHoldS != null) {
+                appendLine("- Hold target: ${c.targetHoldS} s, average hold: ${fmt(c.avgHoldS, 1)} s, short holds: ${c.shortHoldReps}")
+            }
+            if (c.fatigueDropDeg >= 3) appendLine("- Range drop in later reps: ${c.fatigueDropDeg}°")
+            c.issues.forEach { st ->
+                val late = if (st.latePattern) ", mostly in later reps" else ""
+                appendLine("- Issue: ${st.issue} on ${st.count} reps (early reps: ${st.firstHalf}, later reps: ${st.secondHalf}$late). Cue: ${st.cue}")
+            }
         }
         if (prev != null) {
             val main = r.metrics.firstOrNull()
@@ -233,33 +278,54 @@ object AiNoteWriter {
         }
         appendLine("Capture quality: ${if (r.qualityPct >= 85) "good" else if (r.qualityPct >= 60) "fair" else "poor"} (do not give a percentage)")
         appendLine()
-        append("Note:")
+        append(if (audience == Audience.PATIENT) "Summary:" else "Note:")
     }
 
-    suspend fun write(r: TestResult, prev: SavedSession?): AiOutcome {
+    suspend fun write(
+        r: TestResult,
+        prev: SavedSession?,
+        audience: Audience = Audience.PHYSIO,
+        lang: NoteLang = NoteLang.EN,
+    ): AiOutcome {
         val t0 = System.nanoTime()
         fun secs() = (System.nanoTime() - t0) / 1e9
         if (r.metrics.isEmpty()) return AiOutcome(null, null, emptyList(), "Nothing measured", 0.0)
-        val raw = try { LocalModel.generate(prompt(r, prev)) } catch (e: Throwable) {
+        val raw = try { LocalModel.generate(prompt(r, prev, audience, lang)) } catch (e: Throwable) {
             return AiOutcome(null, null, emptyList(), e.message ?: "Model error", secs())
         }
-        return review(raw, r, prev, secs())
+        return review(raw, r, prev, secs(), audience, lang)
     }
 
-    /** Checks a draft: every number in it must be a measured (or previously saved) value. */
-    fun review(raw: String, r: TestResult, prev: SavedSession?, seconds: Double = 0.0): AiOutcome {
+    /** Checks a draft: every number in it must be a measured, coaching, or previously saved value. */
+    fun review(
+        raw: String,
+        r: TestResult,
+        prev: SavedSession?,
+        seconds: Double = 0.0,
+        audience: Audience = Audience.PHYSIO,
+        lang: NoteLang = NoteLang.EN,
+    ): AiOutcome {
         fun secs() = seconds
         val text = clean(raw)
         if (text.length < 20) return AiOutcome(null, text, emptyList(), "The draft was empty", secs())
+        if (lang != NoteLang.EN && !matchesScript(text, lang)) {
+            return AiOutcome(null, text, emptyList(), "Model did not write in ${lang.englishName}", secs())
+        }
 
         val allowed = allowedNumbers(r, prev)
         val bad = mutableListOf<String>()
         numberRe.findAll(text).forEach { mt ->
-            val v = mt.value.toDouble()
-            if (allowed.none { abs(it - v) < 1e-6 } && allowed.none { abs(it - abs(v)) < 1e-6 }) bad += mt.value
+            val v = normalizeDigits(mt.value).toDoubleOrNull()
+            if (v == null || (allowed.none { abs(it - v) < 1e-6 } && allowed.none { abs(it - abs(v)) < 1e-6 })) {
+                bad += mt.value
+            }
         }
         numberWords.findAll(text).forEach { bad += "\"${it.value}\"" }
         oneCount.findAll(text).forEach { bad += "\"${it.value}\"" }
+        hindiNumberWords.findAll(text).forEach { bad += "\"${it.value}\"" }
+        hindiOneTwoCount.findAll(text).forEach { bad += "\"${it.value}\"" }
+        tamilNumberWords.findAll(text).forEach { bad += "\"${it.value}\"" }
+        teluguNumberWords.findAll(text).forEach { bad += "\"${it.value}\"" }
         if (bad.isNotEmpty()) return AiOutcome(null, text, bad.distinct(), null, secs())
 
         val segs = mutableListOf<Seg>()
@@ -274,21 +340,31 @@ object AiNoteWriter {
         return AiOutcome(Note(segs, nums, nums), text, emptyList(), null, secs())
     }
 
-    /** Every number the note may contain: each measurement as displayed, previous values, and the test's name. */
-    private fun allowedNumbers(r: TestResult, prev: SavedSession?): Set<Double> {
-        val out = mutableSetOf<Double>()
-        r.metrics.forEach { m ->
-            out += m.text.toDouble()
-            out += abs(m.text.toDouble())
-            prev?.values?.get(m.key)?.let { out += round(it, m.decimals); out += abs(round(it, m.decimals)) }
+    private fun normalizeDigits(s: String): String = buildString(s.length) {
+        s.forEach { c ->
+            if (c.isDigit()) append(Character.getNumericValue(c)) else append(c)
         }
-        if (r.kind == TestKind.STS) out += 30.0
-        return out
+    }
+
+    private fun matchesScript(text: String, lang: NoteLang): Boolean {
+        val range = when (lang) {
+            NoteLang.EN -> return true
+            NoteLang.HI -> '\u0900'..'\u097F'
+            NoteLang.TA -> '\u0B80'..'\u0BFF'
+            NoteLang.TE -> '\u0C00'..'\u0C7F'
+        }
+        return text.count { it in range } >= 5
     }
 
     private fun clean(s: String): String = s
         .replace(Regex("""[*#_`]"""), "")
-        .replace(Regex("""^\s*(Note|Progress note)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+        .replace(
+            Regex(
+                """^\s*(Note|Progress note|Summary|Patient summary|Clinical note|Coaching report|सारांश|சுருக்கம்|సారాంశం)\s*:\s*""",
+                RegexOption.IGNORE_CASE,
+            ),
+            "",
+        )
         .replace(Regex("""\s+"""), " ")
         .trim()
 
