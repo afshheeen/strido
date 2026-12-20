@@ -109,7 +109,7 @@ fun StridoApp() {
                 onDone = { screen = Screen.Results },
             )
             Screen.Results -> ResultsScreen(
-                ctrl, store,
+                ctrl, store, speaker,
                 onAgain = { ctrl.select(ctrl.kind); screen = Screen.Test(ctrl.kind) },
                 onAudit = { auditFrom = Screen.Results; screen = Screen.Audit },
                 onHistory = { screen = Screen.History },
@@ -207,7 +207,7 @@ fun AiModelCard() {
         Body(
             when (status) {
                 LocalModel.Status.MISSING -> "No model added. Notes use the template."
-                LocalModel.Status.READY -> "Writes notes on the ${LocalModel.backend.lowercase()}. Offline."
+                LocalModel.Status.READY -> "Writes physio & patient notes offline on the ${LocalModel.backend.lowercase()}."
                 else -> detail
             },
             K.Soft, 12.sp,
