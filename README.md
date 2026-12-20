@@ -1,50 +1,110 @@
-# Strido (demo build)
+# Strido
 
-Phone-camera rehab tests, measured on the phone itself. Kotlin, Jetpack Compose, CameraX, MediaPipe Pose Landmarker (full model, GPU with CPU fallback). Landscape only.
+**On-device physiotherapy assessment and guided home-exercise tracking using only a phone camera — completely offline, with zero video saved.**
 
-## Install on the phone
+Built by **Team Cold Chocolate** (SSN) for the **iQOO Builders Cup (Healthtech track)**.
 
-1. Phone: Settings → About phone → Software information → tap **Build number** 7 times. Then Developer options → turn on **USB debugging**.
-2. Plug the phone into the PC and accept the "Allow USB debugging" prompt.
-3. From this folder:
+---
 
-```powershell
-.\gradlew.bat installDebug
+## Why Strido?
+
+Physiotherapy progress often relies on stopwatches, subjective visual estimates, and unmonitored home exercises between clinic visits. Recording patients on cloud-connected apps introduces privacy risks and fails in clinics or homes with unreliable connectivity.
+
+**Strido** turns a standard Android phone into an offline clinical movement analyser:
+- Measures validated mobility tests and home exercises directly on the phone using on-device pose estimation.
+- Gives real-time visual skeleton tracking, live joint angles, setup quality checks, and spoken form cues.
+- Generates clinician-ready progress notes verified against exact measured numbers.
+- Guarantees privacy by design: **no internet permission**, **no video recording**, and a built-in **Privacy Audit** screen to prove it live on the device.
+
+---
+
+## Key Features
+
+### 1. Clinic Mobility Tests
+- **30-Second Sit-to-Stand (STS):** Counts completed stands in 30 s, per-stand cycle duration (average, fastest, slowest), first-stand reaction time, and first-to-last-third fatigue slow-down.
+- **Timed Up and Go (TUG):** Measures total time with approximate phase splits (stand, walk out, turn, walk back, sit) and auto-stops once seated.
+- **Knee Range of Motion (ROM):** Tracks peak knee flexion (median of best 3 bends), best straightening, bend count, and a knee-angle curve over time.
+- **Walking Timing (Gait):** Measures cadence (steps/min), average step time, step-time variability (CV%), and left vs. right step symmetry.
+
+### 2. Guided Home Exercises & Clinician Plan
+- Five knee and lower-limb rehab exercises: **Straight leg raise**, **Heel slides**, **Seated knee extension**, **Mini squat**, and **Glute bridge**.
+- **Physio Plan Editor:** Clinicians configure active exercises, sets, reps, target angle, and hold duration (saved locally as `plan.json`).
+- **Real-Time Form Checks & Spoken Cues:** Counts reps against the plan, checks target angle (±5°), hold duration, excessive depth, and posture guards (e.g., keeping the knee straight, thigh on the chair, or chest upright) with live voice feedback.
+- **Weekly Progress Summary:** Tracks sessions, total reps, and percentage performed correctly over the past 7 days.
+
+### 3. Capture Quality & Trustworthy Measurements
+- Non-blocking setup checks for whole-body framing, leg visibility, phone tilt (gravity sensor), frame rate, and lighting.
+- Every metric carries a confidence label (**High**, **Medium**, or **Low**) adjusted by capture quality.
+- Smooth One Euro filtering reduces landmark jitter while preserving responsiveness.
+
+### 4. Verified Clinical Progress Notes
+- Automatically drafts a concise progress note comparing the current test with the patient's previous saved session.
+- **Strict Number Checker:** Every number written in a note is cross-checked against actual measurements. When an optional on-device LLM is loaded, any draft containing an unmeasured number (or number written as a word) is automatically rejected in favour of the deterministic verified template.
+- Notes are only saved once reviewed and approved by the clinician.
+
+### 5. Privacy by Design
+- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, storage, and `RECORD_AUDIO` permissions are explicitly removed in `AndroidManifest.xml`.
+- CameraX binds only `Preview` and `ImageAnalysis` — there is no photo or video capture path in the codebase.
+- **Privacy Audit Screen:** Displays live permissions requested, photos/videos created by Strido (`0`), and exact files/bytes stored in private app storage (`sessions.json`, `plan.json`).
+
+---
+
+## Tech Stack & Architecture
+
+- **Language & UI:** Kotlin, Jetpack Compose (Material 3), landscape-first clinical layout
+- **Camera & Vision:** Android CameraX (`1.4.2`), MediaPipe Pose Landmarker (`tasks-vision`, full BlazePose model, GPU delegate with automatic CPU fallback)
+- **Signal Processing:** One Euro filter, pixel-space joint kinematics, side-selection hysteresis
+- **Audio:** Android `TextToSpeech` for countdowns and live exercise cues
+- **Optional On-Device LLM:** MediaPipe GenAI (`tasks-genai`, GPU with CPU fallback)
+
+```text
+app/src/main/java/com/coldchocolate/strido/
+├── MainActivity.kt        # Fullscreen landscape host & camera permission flow
+├── StridoController.kt    # Coordinates camera/feed, pose engine, test runs & state
+├── pose/                  # CameraX binding, PoseEngine, kinematics, QualityCheck, VideoSource
+├── tests/                 # Clinic test state machines (Tests.kt) & exercise checker (Exercises.kt)
+├── data/                  # SessionStore, PlanStore, StorageAuditor, NoteWriter & AiNoteWriter
+└── ui/                    # Home, Test/Exercise runner, Plan editor, Results, Privacy Audit
 ```
 
-Or copy `..\apk\Strido.apk` to the phone and open it (allow "install unknown apps" for your file manager).
+---
 
-## What's in it
+## Getting Started
 
-| Screen | What it does |
-|---|---|
-| Home | Four tests + Privacy audit |
-| Test | Live camera with skeleton, knee angle, quality and level badges, voice countdown, live counter |
-| Results | Key number, details with confidence, chart, comparison with last saved session |
-| Note | Draft note built only from measured numbers (highlighted), checker shows all numbers match, Approve saves it |
-| Privacy audit | Live: photos/videos created = 0, no internet permission, exact files and bytes the app keeps |
+### Prerequisites
+- **Android device:** Android 9+ (`minSdk 28`), `arm64-v8a` architecture, rear or front camera
+- **Development machine:** JDK 17 and Android SDK (compile/target SDK 35)
 
-Tests: 30 s sit-to-stand (auto stops at 30 s), Timed Up and Go (auto stops when you sit back down), knee range of motion, walking timing (cadence, step time, left vs right).
+### Build & Run from Source
 
-## On-device AI note (optional)
+1. Clone the repository and open it in Android Studio (or use the Gradle wrapper from the terminal):
+   ```bash
+   git clone https://github.com/afshheeen/strido.git
+   cd strido
+   ```
+2. Connect an Android phone with **USB debugging** enabled (Settings → Developer options → USB debugging).
+3. Build and install the app:
+   ```bash
+   ./gradlew installLiteDebug
+   ```
+   *(On Windows PowerShell: `.\gradlew.bat installLiteDebug`)*
 
-Strido writes the progress note with a small language model that runs on the phone. There are two builds:
+### Other Useful Gradle Commands
+- **Build APK:** `./gradlew assembleLiteDebug` → outputs `app/build/outputs/apk/lite/debug/Strido-lite-debug.apk`
+- **Run unit tests:** `./gradlew testLiteDebugUnitTest` (runs the 14 unit tests covering the AI number checker and simulated exercise movements)
 
-- **Strido-AI.apk** (~600 MB) has the model built in. On first launch it spends about half a minute setting it up, then works offline. Needs ~1.1 GB free.
-- **Strido.apk** (~67 MB) has no model. The app has no internet permission, so you add the model file yourself:
+### Optional: On-Device AI Note Model
+Out of the box, Strido generates verified progress notes using its deterministic clinical template with zero extra setup. To enable LLM-phrased notes completely offline:
+- Obtain a MediaPipe `.task` instruction model (e.g., Gemma 3 1B IT int4) and either:
+  - Import it on the phone via **Home → On-device AI → + Add model file (.task)**, or
+  - Place it at `app/src/ai/assets/note_model.task` (git-ignored) and build with `./gradlew assembleAiDebug`.
 
-To build the AI version, put `gemma3-1b-it-int4.task` at `app/src/ai/assets/note_model.task` (git-ignored) and run `gradlew assembleAiDebug`. To add a model to the small version:
+---
 
-1. Download a MediaPipe LLM `.task` model, for example **Gemma3-1B-IT int4** (about 0.5 GB) from the `litert-community` page on Hugging Face. You have to accept the model's licence there first.
-2. Put the file on the phone (USB, Quick Share or Drive).
-3. In Strido, on the home screen: **On-device AI → + Add model file** and pick it. The app copies it into its private storage and loads it (GPU first, CPU if the GPU fails).
+## Using Strido (Setup Tips)
 
-After a test, the AI rewrites the measured numbers as a note. Every number in its draft is checked against the measurements; if it writes any number that wasn't measured (or writes a number as a word), the draft is rejected and the template note is used. Without a model, the template note is used.
-
-## Filming tips
-
-- Tripod or books, phone **side-on** to the person, lens at hip height, whole body in frame, 2–4 m away.
-- Wait for **Level** to go green (within 2°) and **Quality: Good** before tapping Start.
-- Plain wall behind, good light, fitted clothes (loose kurta / saree hides the knee).
-- Show the phone screen with `scrcpy` on a laptop, or film over the shoulder with a second phone.
-- Turn on airplane mode on camera: the app works the same.
+1. **Position the phone:** Mount or prop the phone in **landscape**, side-on to the patient, lens roughly at hip height (or floor level for lying exercises), 2–4 m away so the full body is in frame.
+2. **Check the live badges:** Wait until **Level** is green (within 2°) and **Quality** reads **Good**. Good room lighting and fitted clothing improve joint tracking.
+3. **Run a test or exercise:** Tap **Start test** for the 3-2-1 voice countdown and live tracking. Most tests stop automatically on completion, or you can tap **Stop** / **Finish** at any time.
+4. **Review & approve:** Inspect the metrics, confidence labels, chart, and drafted note, then tap **Approve note** to save numbers and text locally.
+5. **Verify privacy anytime:** Open **Privacy audit** from the Home or Results screen (even in Airplane Mode) to confirm zero media saved and zero network permissions.
