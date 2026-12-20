@@ -69,13 +69,10 @@ fun StridoApp() {
     // Load the on-device language model in the background if one has been imported.
     LaunchedEffect(Unit) { LocalModel.load(ctx) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-    var auditFrom by remember { mutableStateOf<Screen>(Screen.Home) }
 
     BackHandler(enabled = screen != Screen.Home) {
         screen = when (screen) {
-            Screen.Audit -> auditFrom
-            Screen.Plan -> Screen.Home
-            Screen.History -> Screen.Home
+            Screen.Audit, Screen.Plan, Screen.History -> Screen.Home
             else -> { ctrl.reset(); Screen.Home }
         }
     }
@@ -90,7 +87,7 @@ fun StridoApp() {
             Screen.Home -> HomeScreen(
                 engineName = ctrl.engine.delegateName,
                 onTest = { ctrl.select(it); screen = Screen.Test(it) },
-                onAudit = { auditFrom = Screen.Home; screen = Screen.Audit },
+                onAudit = { screen = Screen.Audit },
                 onHistory = { screen = Screen.History },
                 exercisesTab = exercisesTab,
                 onTab = { exercisesTab = it },
@@ -111,12 +108,11 @@ fun StridoApp() {
             Screen.Results -> ResultsScreen(
                 ctrl, store, speaker,
                 onAgain = { ctrl.select(ctrl.kind); screen = Screen.Test(ctrl.kind) },
-                onAudit = { auditFrom = Screen.Results; screen = Screen.Audit },
                 onHistory = { screen = Screen.History },
                 onHome = { ctrl.reset(); screen = Screen.Home },
             )
             Screen.History -> HistoryScreen(store, onBack = { screen = Screen.Home })
-            Screen.Audit -> AuditScreen(ctrl, onBack = { screen = auditFrom })
+            Screen.Audit -> AuditScreen(ctrl, onBack = { screen = Screen.Home })
         }
     }
 }
@@ -131,40 +127,46 @@ fun HomeScreen(
     onTab: (Boolean) -> Unit,
     exercises: @Composable () -> Unit,
 ) {
-    Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        Column(Modifier.width(260.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Column(Modifier.width(268.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Eyebrow("Rehab tests · on device")
-            Text("Strido", color = K.Paper, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-            Body("Physiotherapy tests measured by the camera. Offline, and no video is ever saved.", size = 13.sp)
+            Text("Strido", color = K.Paper, fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+            Body("Camera-measured physiotherapy tests. Offline, no video saved.", size = 12.sp)
             Spacer(Modifier.weight(1f))
             AiModelCard()
-            KButton("Progress · trends", Modifier.fillMaxWidth(), primary = false, onClick = onHistory)
-            KButton("Privacy audit", Modifier.fillMaxWidth(), primary = false, onClick = onAudit)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KButton("Progress", Modifier.weight(1f), primary = false, height = 40.dp, fontSize = 13.sp, hPad = 10.dp, onClick = onHistory)
+                KButton("Privacy audit", Modifier.weight(1f), primary = false, height = 40.dp, fontSize = 13.sp, hPad = 10.dp, onClick = onAudit)
+            }
         }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 listOf(false to "Clinic tests", true to "Home exercises").forEach { (ex, label) ->
-                    Text(label, color = if (exercisesTab == ex) K.Volt else K.Dim, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    Text(label, color = if (exercisesTab == ex) K.Volt else K.Dim, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickableNoRipple { onTab(ex) })
                 }
             }
             if (exercisesTab) { exercises(); return@Column }
             val kinds = TestKind.entries.filter { !it.exercise }
             for (row in kinds.chunked(2)) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    row.forEachIndexed { i, k ->
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { k ->
                         val idx = kinds.indexOf(k) + 1
                         Card(
                             Modifier.weight(1f).fillMaxHeight().clickable { onTest(k) },
                             border = if (idx == 1) K.Volt else K.Line,
+                            pad = 12.dp,
                         ) {
                             Eyebrow("0$idx")
-                            Text(k.title, color = K.Paper, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Body(k.measures)
+                            Text(k.title, color = K.Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Body(k.measures, size = 12.sp)
                             Spacer(Modifier.weight(1f))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Start test", color = K.Volt, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text("  →", color = K.Volt, fontSize = 14.sp)
+                                Text("Start test", color = K.Volt, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("  →", color = K.Volt, fontSize = 13.sp)
                             }
                         }
                     }
@@ -202,28 +204,33 @@ fun AiModelCard() {
         if (uri != null) scope.launch { LocalModel.import(ctx, uri) }
     }
     val ready = status == LocalModel.Status.READY
-    Card(Modifier.fillMaxWidth(), border = if (ready) K.Good else K.Line, pad = 12.dp) {
+    Card(Modifier.fillMaxWidth(), border = if (ready) K.Good else K.Line, pad = 10.dp) {
         Eyebrow(if (ready) "On-device AI · ready" else "On-device AI", if (ready) K.Good else K.Dim)
         Body(
             when (status) {
-                LocalModel.Status.MISSING -> "No model added. Notes use the template."
-                LocalModel.Status.READY -> "Writes physio & patient notes offline on the ${LocalModel.backend.lowercase()}."
+                LocalModel.Status.MISSING -> "No model added."
+                LocalModel.Status.READY -> "Offline on ${LocalModel.backend.lowercase()}."
                 else -> detail
             },
-            K.Soft, 12.sp,
+            K.Soft, 11.sp,
         )
         when (status) {
             LocalModel.Status.MISSING, LocalModel.Status.FAILED ->
-                Text("+ Add model file (.task)", color = K.Volt, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                Text("+ Add model file (.task)", color = K.Volt, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickableNoRipple { picker.launch(arrayOf("*/*")) })
             LocalModel.Status.READY -> if (!LocalModel.bundled)
                 Text(if (confirmRemove) "Tap again to remove" else "Remove model", color = if (confirmRemove) K.Bad else K.Dim,
-                    fontSize = 12.sp, modifier = Modifier.clickableNoRipple {
+                    fontSize = 11.sp, modifier = Modifier.clickableNoRipple {
                         if (confirmRemove) { confirmRemove = false; scope.launch { LocalModel.remove(ctx) } } else confirmRemove = true
                     })
             else -> {}
         }
         // Required notice for the bundled model (full text in the APK's MODEL_NOTICE.txt).
-        if (LocalModel.bundled) Body("Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms", K.Dim, 10.sp)
+        if (LocalModel.bundled) {
+            Text(
+                "Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms",
+                color = K.Dim, fontSize = 9.sp, lineHeight = 11.sp,
+            )
+        }
     }
 }

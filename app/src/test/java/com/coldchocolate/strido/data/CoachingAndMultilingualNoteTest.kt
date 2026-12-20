@@ -319,4 +319,16 @@ class CoachingAndMultilingualNoteTest {
         assertEquals(listOf("11"), bad.rejected)
         assertFalse(bad.rejected.isEmpty())
     }
+
+    @Test fun patientSummaryIsFirstAndHalfAndDerivedCountsAreAccepted() {
+        assertEquals(Audience.PATIENT, Audience.entries.first())
+
+        val okHalf = AiNoteWriter.review(
+            "You hit 38° of your 45° target on 7/10 reps (6 done cleanly, 4 missed, 2 remaining, 60%). " +
+                "Your range dropped by 6° in the second half; keep your chest upright.",
+            squat, prevSquat, audience = Audience.PATIENT, lang = NoteLang.EN,
+        )
+        assertNotNull("draft using 'second half' or derived counts rejected: ${okHalf.rejected} ${okHalf.error}", okHalf.note)
+        assertEquals(okHalf.note!!.total, okHalf.note!!.checked)
+    }
 }

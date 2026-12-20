@@ -163,15 +163,15 @@ object LocalModel {
         backend = "-"
     }
 
-    /** Runs one prompt with low randomness, so the note sticks to the facts. */
-    suspend fun generate(prompt: String): String = withContext(Dispatchers.Default) {
+    /** Runs one prompt with tunable seed and temperature so grounded retries can recover cleanly. */
+    suspend fun generate(prompt: String, seed: Int = 7, temperature: Float = 0.2f): String = withContext(Dispatchers.Default) {
         lock.withLock {
             val m = llm ?: error("Model not loaded")
             val opts = LlmInferenceSession.LlmInferenceSessionOptions.builder()
-                .setTemperature(0.2f)
+                .setTemperature(temperature)
                 .setTopK(20)
                 .setTopP(0.9f)
-                .setRandomSeed(7)
+                .setRandomSeed(seed)
                 .build()
             LlmInferenceSession.createFromOptions(m, opts).use { s ->
                 s.addQueryChunk(prompt)
@@ -199,7 +199,7 @@ object AiNoteWriter {
     private val numberRe = Regex("""(?<![\p{L}\p{M}\p{N}.])-?\p{Nd}+(?:\.\p{Nd}+)?""")
     private val numberWords = Regex(
         """\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|""" +
-            """seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|twice|double|triple)\b""",
+            """seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|twice|double|triple)\b""",
         RegexOption.IGNORE_CASE,
     )
     // "one" is usually a pronoun ("one of the reps"), so it only counts when it's a count of something.
@@ -242,9 +242,9 @@ object AiNoteWriter {
             appendLine("Write 2 to 4 plain sentences about this test, in the third person (\"The patient ...\").")
         }
         appendLine("Rules:")
-        appendLine("- Use only the numbers listed below, written exactly as shown, as digits. Write no other number, date or age.")
+        appendLine("- Write ALL numbers as digits (like 8 or 3.4), never as words. Use only the numbers listed below.")
         appendLine("- Do not diagnose, invent advice or guess causes.")
-        appendLine("- No headings, lists or markdown. Plain sentences only.")
+        appendLine("- No headings, lists, quotes or markdown. Plain sentences only.")
         appendLine()
         appendLine("Test: ${testName(r.kind)}")
         if (r.side != "Both") appendLine("Leg measured: ${r.side.lowercase()}")
@@ -278,7 +278,31 @@ object AiNoteWriter {
         }
         appendLine("Capture quality: ${if (r.qualityPct >= 85) "good" else if (r.qualityPct >= 60) "fair" else "poor"} (do not give a percentage)")
         appendLine()
-        append(if (audience == Audience.PATIENT) "Summary:" else "Note:")
+        append(if (audience == Audience.PATIENT) "Write 2 to 3 plain sentences for the patient now:" else "Write 2 to 3 plain sentences for the physiotherapist now:")
+    }
+
+    private fun rewritePrompt(
+        baseline: String,
+        audience: Audience,
+        lang: NoteLang,
+        avoidWords: List<String>,
+        minimal: Boolean,
+    ): String = buildString {
+        if (minimal) {
+            appendLine("Paraphrase the following summary into 2 natural, clear sentences.")
+            if (lang != NoteLang.EN) appendLine("Write in simple ${lang.englishName} script.")
+            appendLine("Keep EVERY digit exactly the same and do not add any new number.")
+        } else {
+            val target = if (audience == Audience.PATIENT) "the patient in warm, clear plain language (\"You ...\")" else "a physiotherapist in concise clinical language (\"The patient ...\")"
+            appendLine("Rewrite the verified summary below for $target in 2 to 3 plain sentences.")
+            if (lang != NoteLang.EN) appendLine("Write in simple everyday ${lang.englishName} script.")
+            appendLine("Keep every digit exactly as shown. Write all numbers as digits, never as words. No headings or markdown.")
+            if (avoidWords.isNotEmpty()) appendLine("Do not write: ${avoidWords.joinToString()}.")
+        }
+        appendLine()
+        appendLine(baseline)
+        appendLine()
+        append("Rewritten sentences:")
     }
 
     suspend fun write(
@@ -290,10 +314,38 @@ object AiNoteWriter {
         val t0 = System.nanoTime()
         fun secs() = (System.nanoTime() - t0) / 1e9
         if (r.metrics.isEmpty()) return AiOutcome(null, null, emptyList(), "Nothing measured", 0.0)
-        val raw = try { LocalModel.generate(prompt(r, prev, audience, lang)) } catch (e: Throwable) {
-            return AiOutcome(null, null, emptyList(), e.message ?: "Model error", secs())
+
+        val baseline = NoteWriter.write(r, prev, audience, lang).text
+        val attempts = mutableListOf<Triple<() -> String, Int, Float>>()
+        var lastOutcome: AiOutcome? = null
+
+        // Attempt 1: direct generation from structured measurements + coaching facts.
+        val p1 = prompt(r, prev, audience, lang)
+        attempts += Triple({ p1 }, 7, 0.2f)
+        // Attempt 2: grounded rewrite of verified baseline avoiding any rejected token from attempt 1.
+        attempts += Triple(
+            { rewritePrompt(baseline, audience, lang, lastOutcome?.rejected ?: emptyList(), minimal = false) },
+            23,
+            0.35f,
+        )
+        // Attempt 3: minimal 2-sentence paraphrase preserving exact digits.
+        attempts += Triple(
+            { rewritePrompt(baseline, audience, lang, emptyList(), minimal = true) },
+            53,
+            0.45f,
+        )
+
+        for ((makePrompt, seed, temp) in attempts) {
+            val raw = try {
+                LocalModel.generate(makePrompt(), seed = seed, temperature = temp)
+            } catch (e: Throwable) {
+                return AiOutcome(null, null, emptyList(), e.message ?: "Model error", secs())
+            }
+            val out = review(raw, r, prev, secs(), audience, lang)
+            if (out.note != null) return out
+            lastOutcome = out
         }
-        return review(raw, r, prev, secs(), audience, lang)
+        return lastOutcome ?: AiOutcome(null, null, emptyList(), "The draft was empty", secs())
     }
 
     /** Checks a draft: every number in it must be a measured, coaching, or previously saved value. */
@@ -360,12 +412,15 @@ object AiNoteWriter {
         .replace(Regex("""[*#_`]"""), "")
         .replace(
             Regex(
-                """^\s*(Note|Progress note|Summary|Patient summary|Clinical note|Coaching report|सारांश|சுருக்கம்|సారాంశం)\s*:\s*""",
+                """^\s*(Note|Progress note|Summary|Patient summary|Clinical note|Coaching report|Rewritten sentences|सारांश|சுருக்கம்|సారాంశం)\s*:\s*""",
                 RegexOption.IGNORE_CASE,
             ),
             "",
         )
+        .replace(Regex("""(?m)^\s*[-•]\s+"""), "")
         .replace(Regex("""\s+"""), " ")
+        .trim()
+        .trim('"', '“', '”')
         .trim()
 
     private fun testName(k: TestKind) = when (k) {

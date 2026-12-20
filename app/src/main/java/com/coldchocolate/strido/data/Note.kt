@@ -14,8 +14,8 @@ import kotlin.math.roundToLong
 
 /** Who the generated note is written for. Both audiences are grounded in the exact same facts. */
 enum class Audience(val label: String) {
-    PHYSIO("Physio note"),
     PATIENT("Patient summary"),
+    PHYSIO("Physio note"),
 }
 
 /** Languages supported for the patient summary and spoken TTS read-aloud. */
@@ -67,6 +67,10 @@ internal fun allowedNumbers(r: TestResult, prev: SavedSession?): Set<Double> {
         out += c.repsPerSet.toDouble()
         out += c.goodReps.toDouble()
         out += c.goodPct.toDouble()
+        val missed = c.doneReps - c.goodReps
+        if (missed > 0) out += missed.toDouble()
+        val remaining = c.plannedReps - c.doneReps
+        if (remaining > 0) out += remaining.toDouble()
         out += c.targetDeg.toDouble()
         out += c.reachedTargetReps.toDouble()
         out += c.avgDeg.toDouble()

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -59,6 +58,7 @@ import com.coldchocolate.strido.tests.Chart
 import com.coldchocolate.strido.tests.CoachingFacts
 import com.coldchocolate.strido.tests.Conf
 import com.coldchocolate.strido.tests.PlanVerdict
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -67,23 +67,21 @@ fun ResultsScreen(
     store: SessionStore,
     speaker: Speaker,
     onAgain: () -> Unit,
-    onAudit: () -> Unit,
     onHistory: () -> Unit,
     onHome: () -> Unit,
 ) {
     val r = ctrl.result ?: run { onHome(); return }
     val prev = remember(r) { store.last(r.kind) }
 
-    var audience by remember(r) { mutableStateOf(Audience.PHYSIO) }
+    var audience by remember(r) { mutableStateOf(Audience.PATIENT) }
     var lang by remember(r) { mutableStateOf(NoteLang.EN) }
     var approvedNote by remember(r) { mutableStateOf<Note?>(null) }
     val approved = approvedNote != null
 
     val aiStatus by LocalModel.status.collectAsState()
+    val aiScope = rememberCoroutineScope()
     var aiOutcomes by remember(r) { mutableStateOf<Map<Pair<Audience, NoteLang>, AiOutcome>>(emptyMap()) }
-    var runningKey by remember(r) { mutableStateOf<Pair<Audience, NoteLang>?>(null) }
-    var useTemplate by remember(r) { mutableStateOf(false) }
-    var showDraft by remember(r) { mutableStateOf(false) }
+    var inFlight by remember(r) { mutableStateOf<Set<Pair<Audience, NoteLang>>>(emptySet()) }
     var ttsHint by remember(r) { mutableStateOf<String?>(null) }
     val speaking by speaker.speaking.collectAsState()
 
@@ -94,43 +92,50 @@ fun ResultsScreen(
     val activeLang = if (audience == Audience.PHYSIO) NoteLang.EN else lang
     val key = audience to activeLang
 
-    // Generate on-device AI copy lazily per (audience, language) pair; reuse cached outcome on tab switches.
+    // Generate on-device AI copy lazily per (audience, language) pair without cancelling on tab switches.
     LaunchedEffect(r, aiStatus, key) {
-        if (aiStatus == LocalModel.Status.READY && key !in aiOutcomes && r.metrics.isNotEmpty()) {
-            runningKey = key
-            val out = AiNoteWriter.write(r, prev, audience, activeLang)
-            aiOutcomes = aiOutcomes + (key to out)
-            if (runningKey == key) runningKey = null
+        if (aiStatus == LocalModel.Status.READY && key !in aiOutcomes && key !in inFlight && r.metrics.isNotEmpty()) {
+            val targetKey = key
+            val targetAudience = audience
+            val targetLang = activeLang
+            inFlight = inFlight + targetKey
+            aiScope.launch {
+                val out = AiNoteWriter.write(r, prev, targetAudience, targetLang)
+                aiOutcomes = aiOutcomes + (targetKey to out)
+                inFlight = inFlight - targetKey
+            }
         }
     }
 
     val physioTemplate = remember(r) { NoteWriter.write(r, prev, Audience.PHYSIO, NoteLang.EN) }
     val physioAi = aiOutcomes[Audience.PHYSIO to NoteLang.EN]?.note
-    val physioNote = approvedNote ?: if (physioAi != null && !useTemplate) physioAi else physioTemplate
+    val physioNote = approvedNote ?: physioAi ?: physioTemplate
 
     val template = remember(r, audience, activeLang) { NoteWriter.write(r, prev, audience, activeLang) }
-    val outcome = aiOutcomes[key]
-    val aiRunning = runningKey == key
-    val aiNote = outcome?.note
-    val byAi = aiNote != null && !useTemplate
-    val note = if (audience == Audience.PHYSIO && approvedNote != null) approvedNote!! else if (byAi) aiNote!! else template
+    val aiRunning = key in inFlight
+    val aiNote = aiOutcomes[key]?.note
+    val byAi = aiNote != null
+    val note = if (audience == Audience.PHYSIO && approvedNote != null) approvedNote!! else aiNote ?: template
 
-    Row(Modifier.fillMaxSize().padding(24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         // ---------------------------------------------------------------- numbers + coaching
         Column(
             Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Eyebrow("Results · ${r.kind.title}")
             if (r.metrics.isEmpty()) Body("Not enough clean movement was captured. Check the setup tips and try again.", K.Warn)
             r.metrics.firstOrNull()?.let { main ->
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(main.text, color = K.Volt, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
-                    Text("  ${main.unit.ifEmpty { main.label.lowercase() }}", color = K.Soft, fontSize = 16.sp, modifier = Modifier.padding(bottom = 10.dp))
+                    Text(main.text, color = K.Volt, fontSize = 50.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp)
+                    Text("  ${main.unit.ifEmpty { main.label.lowercase() }}", color = K.Soft, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
                 }
             }
             r.coaching?.let { CoachingCard(it) }
-            Card {
+            Card(pad = 12.dp) {
                 r.metrics.drop(1).forEach { m ->
                     KV(m.label, m.text, m.unit) { ConfPill(m.conf) }
                 }
@@ -142,7 +147,7 @@ fun ResultsScreen(
         }
 
         // ---------------------------------------------------------------- two-audience note + voice
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Audience.entries.forEach { a ->
                     val selected = audience == a
@@ -157,10 +162,9 @@ fun ResultsScreen(
                                     audience = a
                                     speaker.stop()
                                     ttsHint = null
-                                    showDraft = false
                                 }
                             }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -195,10 +199,9 @@ fun ResultsScreen(
                                             lang = l
                                             speaker.stop()
                                             ttsHint = null
-                                            showDraft = false
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
                                 Text(
                                     l.label,
@@ -226,7 +229,7 @@ fun ResultsScreen(
                                     }
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         Text(
                             if (speaking) "■ Stop" else "▶ Listen",
@@ -239,22 +242,37 @@ fun ResultsScreen(
                 ttsHint?.let { Body(it, K.Warn, 11.sp) }
             }
 
-            Eyebrow(
-                when {
-                    audience == Audience.PATIENT && byAi -> "Patient summary · ${activeLang.label} · on-device AI"
-                    audience == Audience.PATIENT -> "Patient summary · ${activeLang.label} · template"
-                    approved -> "Physio note · approved"
-                    byAi -> "Physio note · written by on-device AI"
-                    else -> "Physio note · template"
-                },
-                if (approved && audience == Audience.PHYSIO) K.Good else K.Volt,
-            )
-
+            // Large readable summary card with compact inline status header
+            val headerLabel = when {
+                audience == Audience.PATIENT && byAi -> "PATIENT SUMMARY · ${activeLang.label} · AI"
+                audience == Audience.PATIENT -> "PATIENT SUMMARY · ${activeLang.label}"
+                approved -> "PHYSIO NOTE · SAVED"
+                byAi -> "PHYSIO NOTE · AI"
+                else -> "PHYSIO NOTE"
+            }
+            val headerColor = if (approved && audience == Audience.PHYSIO) K.Good else K.Volt
             Card(
                 Modifier.weight(1f).fillMaxWidth(),
-                border = if (approved && audience == Audience.PHYSIO) K.Good else K.Volt,
+                border = headerColor,
+                pad = 12.dp,
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        headerLabel,
+                        color = headerColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (aiRunning) "Writing…" else "✓ ${note.total} verified",
+                        color = if (aiRunning) K.Volt else K.Good,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Text(
                         buildAnnotatedString {
                             note.segs.forEach { s ->
@@ -262,72 +280,27 @@ fun ResultsScreen(
                                 else append(s.text)
                             }
                         },
-                        color = K.Paper, fontSize = 16.sp, lineHeight = 24.sp,
+                        color = K.Paper, fontSize = 15.sp, lineHeight = 22.sp,
                     )
                 }
             }
 
-            when {
-                aiRunning -> Body(
-                    if (audience == Audience.PATIENT) "On-device AI is writing the ${activeLang.englishName} summary…"
-                    else "On-device AI is writing the note…",
-                    K.Volt, 12.sp,
-                )
-                byAi -> {
-                    Body(
-                        "✓ Checked: all ${note.total} numbers match the measurements · written in " +
-                            String.format(Locale.US, "%.1f", outcome!!.seconds) + " s",
-                        K.Good, 12.sp,
-                    )
-                    if (!approved || audience == Audience.PATIENT) {
-                        Text(
-                            "Use the template instead",
-                            color = K.Dim, fontSize = 12.sp,
-                            modifier = Modifier.clickableNoRipple { useTemplate = true },
-                        )
+            // Single compact bottom action row (Privacy audit lives on Home screen only)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!approved) {
+                    KButton(
+                        "Approve",
+                        Modifier.weight(1f),
+                        enabled = r.metrics.isNotEmpty(),
+                        height = 40.dp, fontSize = 13.sp, hPad = 10.dp,
+                    ) {
+                        store.save(r, physioNote.text)
+                        approvedNote = physioNote
                     }
                 }
-                outcome != null && outcome.rejected.isNotEmpty() -> {
-                    Body(
-                        "✗ AI draft rejected: it wrote ${outcome.rejected.joinToString()}, which wasn't measured. " +
-                            "Verified template used instead.",
-                        K.Bad, 12.sp,
-                    )
-                    Text(
-                        if (showDraft) "Hide the rejected draft" else "Show the rejected draft",
-                        color = K.Dim, fontSize = 12.sp,
-                        modifier = Modifier.clickableNoRipple { showDraft = !showDraft },
-                    )
-                    if (showDraft) Body(outcome.draft ?: "", K.Dim, 11.sp)
-                }
-                else -> {
-                    Body("✓ Checked: all ${note.total} numbers match the measurements", K.Good, 12.sp)
-                    when {
-                        outcome?.error != null -> Body("On-device AI unavailable (${outcome.error}). Template used.", K.Dim, 11.sp)
-                        aiNote != null && useTemplate -> Text(
-                            "Use the AI note",
-                            color = K.Volt, fontSize = 12.sp,
-                            modifier = Modifier.clickableNoRipple { useTemplate = false },
-                        )
-                        aiStatus == LocalModel.Status.MISSING -> Body(
-                            "Add an on-device AI model on the home screen to have notes written by AI.",
-                            K.Dim, 11.sp,
-                        )
-                    }
-                }
-            }
-            if (approved) Body("Saved on this phone: clinical note & numbers only. No video or frames.", K.Soft, 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!approved) KButton("Approve note", Modifier.weight(1f), enabled = r.metrics.isNotEmpty()) {
-                    store.save(r, physioNote.text)
-                    approvedNote = physioNote
-                }
-                KButton("Run again", Modifier.weight(1f), primary = approved, onClick = onAgain)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KButton("Privacy audit", Modifier.weight(1f), primary = false, onClick = onAudit)
-                KButton("Progress", Modifier.weight(1f), primary = false, onClick = onHistory)
-                KButton("All tests", Modifier.weight(1f), primary = false, onClick = onHome)
+                KButton("Run again", Modifier.weight(1f), primary = approved, height = 40.dp, fontSize = 13.sp, hPad = 10.dp, onClick = onAgain)
+                KButton("Progress", Modifier.weight(1f), primary = false, height = 40.dp, fontSize = 13.sp, hPad = 10.dp, onClick = onHistory)
+                KButton("All tests", Modifier.weight(1f), primary = false, height = 40.dp, fontSize = 13.sp, hPad = 10.dp, onClick = onHome)
             }
         }
     }
@@ -340,7 +313,7 @@ private fun CoachingCard(c: CoachingFacts) {
         PlanVerdict.PARTIAL -> K.Warn
         PlanVerdict.NEEDS_FOCUS -> K.Bad
     }
-    Card(border = verdictColor) {
+    Card(border = verdictColor, pad = 12.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Eyebrow("Plan vs session", verdictColor)
             Box(Modifier.weight(1f))
@@ -375,7 +348,7 @@ private fun CoachingCard(c: CoachingFacts) {
             }
         }
         if (c.fatigueDropDeg >= 3) {
-            Body("Range dropped by ${c.fatigueDropDeg}° across the second half of the session.", K.Warn, 12.sp)
+            Body("Range dropped by ${c.fatigueDropDeg}° in later reps.", K.Warn, 12.sp)
         }
         c.issues.forEach { st ->
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -398,9 +371,9 @@ private fun ConfPill(c: Conf) {
 
 @Composable
 fun ChartCard(c: Chart) {
-    Card {
+    Card(pad = 12.dp) {
         Eyebrow(c.title, K.Dim)
-        Canvas(Modifier.fillMaxWidth().height(130.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(120.dp)) {
             if (c.values.isEmpty()) return@Canvas
             val maxV = (c.values.maxOrNull() ?: 1f).coerceAtLeast(1e-3f) * 1.15f
             val minV = if (c.line) (c.values.minOrNull() ?: 0f).coerceAtMost(0f) else 0f

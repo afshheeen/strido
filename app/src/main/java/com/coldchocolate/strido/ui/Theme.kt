@@ -77,7 +77,16 @@ fun Card(modifier: Modifier = Modifier, border: Color = K.Line, pad: Dp = 16.dp,
 }
 
 @Composable
-fun KButton(text: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
+fun KButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    enabled: Boolean = true,
+    height: Dp = 46.dp,
+    fontSize: TextUnit = 14.sp,
+    hPad: Dp = 14.dp,
+    onClick: () -> Unit,
+) {
     val bg = when {
         !enabled -> K.Line
         primary -> K.Volt
@@ -90,15 +99,15 @@ fun KButton(text: String, modifier: Modifier = Modifier, primary: Boolean = true
     }
     Box(
         modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(height)
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .border(BorderStroke(1.5.dp, if (primary && enabled) K.Volt else K.Line), RoundedCornerShape(14.dp))
+            .border(BorderStroke(1.5.dp, if (primary && enabled) K.Volt else K.Line), RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = hPad),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Text(text, color = fg, fontWeight = FontWeight.Bold, fontSize = fontSize, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
