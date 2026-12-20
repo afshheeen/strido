@@ -91,6 +91,7 @@ data class TestResult(
     val side: String,
     val durationS: Double,
     val notes: List<String> = emptyList(),
+    val coaching: CoachingFacts? = null,
 ) {
     fun metric(key: String) = metrics.firstOrNull { it.key == key }
 }

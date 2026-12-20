@@ -117,9 +117,64 @@ data class PlanItem(val kind: TestKind, val on: Boolean, val sets: Int, val reps
     }
 }
 
+/** Overall verdict comparing one completed exercise session against the physio's plan. */
+enum class PlanVerdict(val label: String) {
+    ON_TRACK("On track"),
+    PARTIAL("Getting closer"),
+    NEEDS_FOCUS("Needs focus"),
+}
+
+/** Deterministic count and timing pattern for one exercise form issue. */
+data class IssueStat(
+    val issue: String,
+    val count: Int,
+    val firstHalf: Int,
+    val secondHalf: Int,
+    val latePattern: Boolean,
+    val cue: String,
+)
+
+/** Deterministic coaching facts comparing an exercise session against its assigned plan. */
+data class CoachingFacts(
+    val angleName: String,
+    val plannedReps: Int,
+    val doneReps: Int,
+    val setsPlanned: Int,
+    val repsPerSet: Int,
+    val goodReps: Int,
+    val goodPct: Int,
+    val targetDeg: Int,
+    val reachedTargetReps: Int,
+    val avgDeg: Int,
+    val bestDeg: Int,
+    val shortfallDeg: Int,
+    val targetHoldS: Int,
+    val avgHoldS: Double?,
+    val shortHoldReps: Int,
+    val fatigueDropDeg: Int,
+    val issues: List<IssueStat>,
+    val repOk: List<Boolean>,
+    val verdict: PlanVerdict,
+)
+
 /** One rep as checked: how far it went, how long it was held, and what (if anything) was wrong. */
-data class Rep(val peak: Double, val heldS: Double, val issue: String?) {
+data class Rep(
+    val peak: Double,
+    val heldS: Double,
+    val issue: String?,
+    val reachedTarget: Boolean = issue != "Didn't reach the target",
+) {
     val ok get() = issue == null
+}
+
+private fun coachingTip(issue: String, spec: ExerciseSpec, plan: PlanItem): String = when (issue) {
+    "Knee bent during the lift" -> "Keep your knee locked straight before lifting and slow the lowering."
+    "Thigh lifted off the chair" -> "Keep the back of your thigh resting flat on the chair."
+    "Leaning too far forward" -> "Keep your chest upright and bend from the knees."
+    "Went too far" -> "Stop near the ${plan.target}° target instead of going deeper."
+    "Didn't reach the target" -> "${spec.shortCue} towards ${plan.target}°."
+    "Hold too short" -> "Hold steady for the full ${plan.holdS} s before lowering."
+    else -> "Slow the movement down and keep control through each rep."
 }
 
 /**
@@ -202,7 +257,7 @@ class ExerciseRun(kind: TestKind, val plan: PlanItem) : TestRun(kind) {
             plan.holdS > 0 && heldMs < plan.holdS * 1000 - 300 -> "Hold too short"
             else -> null
         }
-        reps += Rep(peak, heldMs / 1000, issue)
+        reps += Rep(peak, heldMs / 1000, issue, reachedTarget = reached)
         val n = reps.size
         when {
             n >= plan.total -> { say("All done. Well done."); finished = true }
@@ -252,7 +307,67 @@ class ExerciseRun(kind: TestKind, val plan: PlanItem) : TestRun(kind) {
         val chart = if (reps.isEmpty()) null
         else Chart("${spec.angleName.replaceFirstChar { it.uppercase() }} per rep (target ${plan.target}°)",
             reps.indices.map { "${it + 1}" }, reps.map { it.peak.toFloat() }, "°")
-        return TestResult(kind, m, chart, qPct, sideName, e / 1000, notes)
+        val coaching = if (reps.isEmpty()) null else buildCoaching(good)
+        return TestResult(kind, m, chart, qPct, sideName, e / 1000, notes, coaching)
+    }
+
+    private fun buildCoaching(good: Int): CoachingFacts {
+        val peaks = reps.map { it.peak }
+        val avgVal = peaks.average()
+        val bestVal = if (dir > 0) peaks.max() else peaks.min()
+        val goodPct = (good * 100.0 / reps.size).roundToInt()
+        val shortfallDeg = max(0, (dir * (target - avgVal)).roundToInt())
+        val fatigueDropDeg = if (reps.size >= 4) {
+            val mid = reps.size / 2
+            val firstHalfAvg = peaks.take(mid).average()
+            val secondHalfAvg = peaks.drop(mid).average()
+            val drop = (dir * (firstHalfAvg - secondHalfAvg)).roundToInt()
+            if (drop >= 3) drop else 0
+        } else 0
+        val mid = reps.size / 2
+        val issueStats = reps.withIndex()
+            .filter { it.value.issue != null }
+            .groupBy { it.value.issue!! }
+            .map { (issue, entries) ->
+                val firstHalf = entries.count { it.index < mid }
+                val secondHalf = entries.count { it.index >= mid }
+                val count = entries.size
+                IssueStat(
+                    issue = issue,
+                    count = count,
+                    firstHalf = firstHalf,
+                    secondHalf = secondHalf,
+                    latePattern = reps.size >= 4 && count >= 2 && secondHalf > firstHalf,
+                    cue = coachingTip(issue, spec, plan),
+                )
+            }
+            .sortedByDescending { it.count }
+        val verdict = when {
+            goodPct >= 80 && reps.size >= plan.total -> PlanVerdict.ON_TRACK
+            goodPct >= 50 || (reps.size * 2 >= plan.total && goodPct >= 40) -> PlanVerdict.PARTIAL
+            else -> PlanVerdict.NEEDS_FOCUS
+        }
+        return CoachingFacts(
+            angleName = spec.angleName,
+            plannedReps = plan.total,
+            doneReps = reps.size,
+            setsPlanned = plan.sets,
+            repsPerSet = plan.reps,
+            goodReps = good,
+            goodPct = goodPct,
+            targetDeg = plan.target,
+            reachedTargetReps = reps.count { it.reachedTarget },
+            avgDeg = avgVal.roundToInt(),
+            bestDeg = bestVal.roundToInt(),
+            shortfallDeg = shortfallDeg,
+            targetHoldS = plan.holdS,
+            avgHoldS = if (plan.holdS > 0) reps.map { it.heldS }.average() else null,
+            shortHoldReps = reps.count { it.issue == "Hold too short" },
+            fatigueDropDeg = fatigueDropDeg,
+            issues = issueStats,
+            repOk = reps.map { it.ok },
+            verdict = verdict,
+        )
     }
 
     /** The most common problem, for the note. */
