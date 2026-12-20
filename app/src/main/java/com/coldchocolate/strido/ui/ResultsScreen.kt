@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.ui
+package com.coldchocolate.strido.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -33,19 +33,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.coldchocolate.kadam.KadamController
-import com.coldchocolate.kadam.data.AiNoteWriter
-import com.coldchocolate.kadam.data.AiOutcome
-import com.coldchocolate.kadam.data.LocalModel
-import com.coldchocolate.kadam.data.Note
-import com.coldchocolate.kadam.data.NoteWriter
+import com.coldchocolate.strido.StridoController
+import com.coldchocolate.strido.data.AiNoteWriter
+import com.coldchocolate.strido.data.AiOutcome
+import com.coldchocolate.strido.data.LocalModel
+import com.coldchocolate.strido.data.Note
+import com.coldchocolate.strido.data.NoteWriter
 import java.util.Locale
-import com.coldchocolate.kadam.data.SessionStore
-import com.coldchocolate.kadam.tests.Chart
-import com.coldchocolate.kadam.tests.Conf
+import com.coldchocolate.strido.data.SessionStore
+import com.coldchocolate.strido.tests.Chart
+import com.coldchocolate.strido.tests.Conf
 
 @Composable
-fun ResultsScreen(ctrl: KadamController, store: SessionStore, onAgain: () -> Unit, onAudit: () -> Unit, onHome: () -> Unit) {
+fun ResultsScreen(ctrl: StridoController, store: SessionStore, onAgain: () -> Unit, onAudit: () -> Unit, onHome: () -> Unit) {
     val r = ctrl.result ?: run { onHome(); return }
     val prev = remember(r) { store.last(r.kind) }
     val template = remember(r) { NoteWriter.write(r, prev) }

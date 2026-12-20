@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.pose
+package com.coldchocolate.strido.pose
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,6 +12,8 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.Closeable
 import kotlin.math.max
 import kotlin.math.min
@@ -49,20 +51,23 @@ class VideoSource(ctx: Context, uri: Uri) : Closeable {
 
     val fps: Double get() = if (frameCount > 0) frameCount * 1000.0 / durationMs else 30.0
 
-    /** A frame near [ms], for choosing the start point. */
-    fun preview(ms: Long): Bitmap? =
-        mmr.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { prepare(it) }
+    /** A frame near [ms] (or the exact frame when [exact] is true), for choosing the start point and idle display. */
+    fun preview(ms: Long, exact: Boolean = false): Bitmap? {
+        val opt = if (exact) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+        return mmr.getFrameAtTime(ms * 1000, opt)?.let { prepare(it) }
+    }
 
     /**
      * Calls [onFrame] with every frame from [startMs] (up to ~30 per second of video), its time in
      * the video in ms, and progress 0–1. Stops when [onFrame] returns false.
      */
-    fun forEachFrame(startMs: Long, onFrame: (Bitmap, Double, Float) -> Boolean) {
+    suspend fun forEachFrame(startMs: Long, onFrame: suspend (Bitmap, Double, Float) -> Boolean) {
         val span = (durationMs - startMs).coerceAtLeast(1).toFloat()
         if (frameCount > 0 && byIndex(startMs, span, onFrame)) return
         // Fallback for files that don't report a frame count: step through by time (slower).
         var t = startMs.toDouble()
         while (t < durationMs) {
+            currentCoroutineContext().ensureActive()
             val b = mmr.getFrameAtTime((t * 1000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST) ?: break
             if (!onFrame(prepare(b), t, ((t - startMs) / span).toFloat())) return
             t += 1000.0 / 15
@@ -70,7 +75,7 @@ class VideoSource(ctx: Context, uri: Uri) : Closeable {
     }
 
     /** Decodes frames in order, a few at a time. Returns false if this decoder can't do it. */
-    private fun byIndex(startMs: Long, span: Float, onFrame: (Bitmap, Double, Float) -> Boolean): Boolean {
+    private suspend fun byIndex(startMs: Long, span: Float, onFrame: suspend (Bitmap, Double, Float) -> Boolean): Boolean {
         val frameMs = durationMs.toDouble() / frameCount
         val first = (startMs / frameMs).toInt().coerceIn(0, frameCount - 1)
         val stride = if (fps > 40) 2 else 1               // 60 fps clips: every other frame is plenty
@@ -78,6 +83,7 @@ class VideoSource(ctx: Context, uri: Uri) : Closeable {
         val batch = (48L * 1024 * 1024 / bytes).toInt().coerceIn(1, 8)   // keep decoded frames under ~48 MB
         var idx = first
         while (idx < frameCount) {
+            currentCoroutineContext().ensureActive()
             val n = min(batch, frameCount - idx)
             val list = try { mmr.getFramesAtIndex(idx, n) } catch (e: Exception) {
                 if (idx == first) return false else throw e
@@ -86,18 +92,22 @@ class VideoSource(ctx: Context, uri: Uri) : Closeable {
                 val i = idx + k
                 if ((i - first) % stride != 0) { raw.recycle(); continue }
                 val t = i * frameMs
-                if (!onFrame(prepare(raw), t, ((t - startMs) / span).toFloat())) return true
+                if (!onFrame(prepare(raw), t, ((t - startMs) / span).toFloat())) {
+                    // Recycle remaining unused frames in this batch before returning.
+                    for (j in (k + 1) until list.size) list[j].recycle()
+                    return true
+                }
             }
             idx += n
         }
         return true
     }
 
-    /** Turns a decoded frame upright and shrinks it to at most 640 px wide (the pose model works at 256 px). */
+    /** Turns a decoded frame upright and scales it to at most 960 px on the long edge for crisp display. */
     private fun prepare(raw: Bitmap): Bitmap {
         val turn = rotateSelf ?: (rotation % 180 != 0 && rawW != rawH && raw.width == rawW && raw.height == rawH)
             .also { rotateSelf = it }
-        val scale = min(1f, 640f / max(raw.width, raw.height))
+        val scale = min(1f, 960f / max(raw.width, raw.height))
         if (!turn && scale >= 1f) return raw
         val m = Matrix().apply {
             if (scale < 1f) postScale(scale, scale)

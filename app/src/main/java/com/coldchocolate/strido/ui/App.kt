@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.ui
+package com.coldchocolate.strido.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,14 +35,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.coldchocolate.kadam.KadamController
-import com.coldchocolate.kadam.data.LocalModel
-import com.coldchocolate.kadam.data.PlanStore
-import com.coldchocolate.kadam.tests.PlanItem
-import com.coldchocolate.kadam.data.SessionStore
+import com.coldchocolate.strido.StridoController
+import com.coldchocolate.strido.data.LocalModel
+import com.coldchocolate.strido.data.PlanStore
+import com.coldchocolate.strido.tests.PlanItem
+import com.coldchocolate.strido.data.SessionStore
 import kotlinx.coroutines.launch
-import com.coldchocolate.kadam.data.Speaker
-import com.coldchocolate.kadam.tests.TestKind
+import com.coldchocolate.strido.data.Speaker
+import com.coldchocolate.strido.tests.TestKind
 
 sealed interface Screen {
     data object Home : Screen
@@ -53,9 +53,9 @@ sealed interface Screen {
 }
 
 @Composable
-fun KadamApp() {
+fun StridoApp() {
     val ctx = LocalContext.current.applicationContext
-    val ctrl = remember { KadamController(ctx) }
+    val ctrl = remember { StridoController(ctx) }
     val store = remember { SessionStore(ctx) }
     val speaker = remember { Speaker(ctx) }
     val planStore = remember { PlanStore(ctx) }
@@ -128,7 +128,7 @@ fun HomeScreen(
     Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(Modifier.width(260.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Eyebrow("Rehab tests · on device")
-            Text("Kadam", color = K.Paper, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+            Text("Strido", color = K.Paper, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
             Body("Physiotherapy tests measured by the camera. Offline, and no video is ever saved.", size = 13.sp)
             Spacer(Modifier.weight(1f))
             AiModelCard()
@@ -175,7 +175,7 @@ fun PermissionScreen(onRequest: () -> Unit) {
     ) {
         Eyebrow("Camera needed")
         Spacer(Modifier.height(8.dp))
-        Text("Kadam measures movement with the camera", color = K.Paper, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Strido measures movement with the camera", color = K.Paper, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Body("Frames are analysed in memory and thrown away. Nothing is recorded, and the app has no internet access.")
         Spacer(Modifier.height(20.dp))

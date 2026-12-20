@@ -1,8 +1,8 @@
-package com.coldchocolate.kadam.data
+package com.coldchocolate.strido.data
 
 import android.content.Context
-import com.coldchocolate.kadam.tests.PlanItem
-import com.coldchocolate.kadam.tests.TestKind
+import com.coldchocolate.strido.tests.PlanItem
+import com.coldchocolate.strido.tests.TestKind
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

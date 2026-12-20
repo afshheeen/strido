@@ -1,9 +1,9 @@
-package com.coldchocolate.kadam.tests
+package com.coldchocolate.strido.tests
 
-import com.coldchocolate.kadam.data.NoteWriter
-import com.coldchocolate.kadam.pose.L
-import com.coldchocolate.kadam.pose.PoseFrame
-import com.coldchocolate.kadam.pose.Quality
+import com.coldchocolate.strido.data.NoteWriter
+import com.coldchocolate.strido.pose.L
+import com.coldchocolate.strido.pose.PoseFrame
+import com.coldchocolate.strido.pose.Quality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

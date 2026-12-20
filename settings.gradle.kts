@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Kadam"
+rootProject.name = "Strido"
 include(":app")

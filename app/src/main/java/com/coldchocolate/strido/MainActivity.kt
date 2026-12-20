@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam
+package com.coldchocolate.strido
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -16,9 +16,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.coldchocolate.kadam.ui.KadamApp
-import com.coldchocolate.kadam.ui.KadamTheme
-import com.coldchocolate.kadam.ui.PermissionScreen
+import com.coldchocolate.strido.ui.StridoApp
+import com.coldchocolate.strido.ui.StridoTheme
+import com.coldchocolate.strido.ui.PermissionScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,14 +30,14 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent {
-            KadamTheme {
+            StridoTheme {
                 var granted by remember {
                     mutableStateOf(
                         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                     )
                 }
                 val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-                if (granted) KadamApp() else PermissionScreen { launcher.launch(Manifest.permission.CAMERA) }
+                if (granted) StridoApp() else PermissionScreen { launcher.launch(Manifest.permission.CAMERA) }
             }
         }
     }

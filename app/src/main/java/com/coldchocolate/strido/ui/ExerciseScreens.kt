@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.ui
+package com.coldchocolate.strido.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,9 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.coldchocolate.kadam.data.SessionStore
-import com.coldchocolate.kadam.tests.PlanItem
-import com.coldchocolate.kadam.tests.spec
+import com.coldchocolate.strido.data.SessionStore
+import com.coldchocolate.strido.tests.PlanItem
+import com.coldchocolate.strido.tests.spec
 import kotlin.math.roundToInt
 
 /** Home tab: the patient's exercises from the physio's plan, with this week's record for each. */

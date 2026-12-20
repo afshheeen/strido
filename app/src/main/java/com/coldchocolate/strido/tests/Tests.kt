@@ -1,10 +1,10 @@
-package com.coldchocolate.kadam.tests
+package com.coldchocolate.strido.tests
 
-import com.coldchocolate.kadam.pose.Kin
-import com.coldchocolate.kadam.pose.L
-import com.coldchocolate.kadam.pose.OneEuro
-import com.coldchocolate.kadam.pose.PoseFrame
-import com.coldchocolate.kadam.pose.Quality
+import com.coldchocolate.strido.pose.Kin
+import com.coldchocolate.strido.pose.L
+import com.coldchocolate.strido.pose.OneEuro
+import com.coldchocolate.strido.pose.PoseFrame
+import com.coldchocolate.strido.pose.Quality
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max

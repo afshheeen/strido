@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.ui
+package com.coldchocolate.strido.ui
 
 import android.Manifest
 import androidx.compose.foundation.layout.Arrangement
@@ -23,13 +23,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.coldchocolate.kadam.KadamController
-import com.coldchocolate.kadam.data.StorageAuditor
-import com.coldchocolate.kadam.data.bytes
+import com.coldchocolate.strido.StridoController
+import com.coldchocolate.strido.data.StorageAuditor
+import com.coldchocolate.strido.data.bytes
 import java.io.File
 
 @Composable
-fun AuditScreen(ctrl: KadamController, onBack: () -> Unit) {
+fun AuditScreen(ctrl: StridoController, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var now by remember { mutableStateOf(StorageAuditor.snapshot(ctx)) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -42,7 +42,7 @@ fun AuditScreen(ctrl: KadamController, onBack: () -> Unit) {
         Column(Modifier.width(250.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("←  Back", color = K.Dim, fontSize = 13.sp, modifier = Modifier.clickableNoRipple(onBack))
             Eyebrow("Privacy audit")
-            Text("What Kadam keeps", color = K.Paper, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("What Strido keeps", color = K.Paper, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Body("Read live from this phone. Camera frames are analysed in memory and dropped. Only numbers and note text are saved.")
             Spacer(Modifier.weight(1f))
             KButton(
@@ -62,8 +62,8 @@ fun AuditScreen(ctrl: KadamController, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Card(border = if (media == 0) K.Good else K.Bad) {
-                KV("Photos created by Kadam", "${now.photos}", accent = if (now.photos == 0) K.Good else K.Bad)
-                KV("Videos created by Kadam", "${now.videos}", accent = if (now.videos == 0) K.Good else K.Bad)
+                KV("Photos created by Strido", "${now.photos}", accent = if (now.photos == 0) K.Good else K.Bad)
+                KV("Videos created by Strido", "${now.videos}", accent = if (now.videos == 0) K.Good else K.Bad)
                 KV("Internet permission", if (internet) "Requested" else "None", accent = if (internet) K.Bad else K.Good)
                 KV("Permissions requested", perms.joinToString { it.substringAfterLast('.') }.ifEmpty { "None" })
             }

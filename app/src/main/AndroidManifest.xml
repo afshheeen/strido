@@ -22,9 +22,9 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Kadam"
+        android:label="Strido"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Kadam">
+        android:theme="@style/Theme.Strido">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"

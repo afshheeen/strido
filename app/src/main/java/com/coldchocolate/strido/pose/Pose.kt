@@ -1,9 +1,9 @@
-package com.coldchocolate.kadam.pose
+package com.coldchocolate.strido.pose
 
 import kotlin.math.acos
 import kotlin.math.sqrt
 
-/** MediaPipe BlazePose landmark indices used by Kadam. Odd = left, even = right. */
+/** MediaPipe BlazePose landmark indices used by Strido. Odd = left, even = right. */
 object L {
     const val NOSE = 0
     const val L_SHOULDER = 11

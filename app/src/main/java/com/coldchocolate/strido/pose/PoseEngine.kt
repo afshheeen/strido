@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.pose
+package com.coldchocolate.strido.pose
 
 import android.content.Context
 import android.graphics.Bitmap

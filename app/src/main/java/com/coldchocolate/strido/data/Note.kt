@@ -1,8 +1,8 @@
-package com.coldchocolate.kadam.data
+package com.coldchocolate.strido.data
 
-import com.coldchocolate.kadam.tests.TestKind
-import com.coldchocolate.kadam.tests.spec
-import com.coldchocolate.kadam.tests.TestResult
+import com.coldchocolate.strido.tests.TestKind
+import com.coldchocolate.strido.tests.spec
+import com.coldchocolate.strido.tests.TestResult
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

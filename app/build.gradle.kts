@@ -5,11 +5,12 @@ plugins {
 }
 
 android {
-    namespace = "com.coldchocolate.kadam"
+    namespace = "com.coldchocolate.strido"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.coldchocolate.kadam"
+        applicationId = "com.coldchocolate.strido"
+        base.archivesName.set("Strido")
         minSdk = 28
         targetSdk = 35
         versionCode = 1

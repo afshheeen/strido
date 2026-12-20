@@ -1,9 +1,9 @@
-package com.coldchocolate.kadam.data
+package com.coldchocolate.strido.data
 
-import com.coldchocolate.kadam.tests.Conf
-import com.coldchocolate.kadam.tests.Metric
-import com.coldchocolate.kadam.tests.TestKind
-import com.coldchocolate.kadam.tests.TestResult
+import com.coldchocolate.strido.tests.Conf
+import com.coldchocolate.strido.tests.Metric
+import com.coldchocolate.strido.tests.TestKind
+import com.coldchocolate.strido.tests.TestResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

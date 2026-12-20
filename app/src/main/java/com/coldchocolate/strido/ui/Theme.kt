@@ -1,4 +1,4 @@
-package com.coldchocolate.kadam.ui
+package com.coldchocolate.strido.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -44,7 +44,7 @@ object K {
 }
 
 @Composable
-fun KadamTheme(content: @Composable () -> Unit) {
+fun StridoTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = K.Volt, onPrimary = K.VoltInk,

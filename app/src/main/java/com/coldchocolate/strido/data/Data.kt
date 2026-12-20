@@ -1,12 +1,12 @@
-package com.coldchocolate.kadam.data
+package com.coldchocolate.strido.data
 
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
-import com.coldchocolate.kadam.tests.TestKind
-import com.coldchocolate.kadam.tests.TestResult
+import com.coldchocolate.strido.tests.TestKind
+import com.coldchocolate.strido.tests.TestResult
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
